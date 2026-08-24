@@ -1,4 +1,4 @@
-package retrivr.retrivrspring.application.scheduler;
+package retrivr.retrivrspring.application.scheduler.pay;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
