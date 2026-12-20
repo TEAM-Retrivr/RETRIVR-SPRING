@@ -65,6 +65,7 @@ public class LockerRentalExtension extends BaseTimeEntity {
 
   private String rejectedBy;
 
+  // 제거 필요
   private String rejectReason;
 
   @Column(nullable = false)
@@ -86,6 +87,26 @@ public class LockerRentalExtension extends BaseTimeEntity {
         .build();
     instance.validateForCreation();
     return instance;
+  }
+
+  public void approve(String approvedBy, LocalDateTime now) {
+    if (this.status != LockerExtensionStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_EXTENSION_STATUS_TRANSITION_EXCEPTION);
+    }
+
+    this.approvedBy = approvedBy;
+    this.approvedAt = now;
+    this.status = LockerExtensionStatus.APPROVED;
+  }
+
+  public void reject(String rejectedBy, LocalDateTime now) {
+    if (this.status != LockerExtensionStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_EXTENSION_STATUS_TRANSITION_EXCEPTION);
+    }
+
+    this.rejectedBy = rejectedBy;
+    this.rejectedAt = now;
+    this.status = LockerExtensionStatus.REJECTED;
   }
 
   /**

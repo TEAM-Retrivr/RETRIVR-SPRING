@@ -71,23 +71,30 @@ public class LockerRental extends BaseTimeEntity {
   @Column(nullable = false)
   private LocalDateTime requestedAt;
 
+  // 승인 상태 필드 --
   private LocalDateTime approvedAt;
 
   private String approvedBy;
 
+  private LocalDate startDate;
+
+  private LocalDate dueDate;
+  // --
+
+  // 거절 상태 필드 --
   private LocalDateTime rejectedAt;
 
   private String rejectedBy;
 
+  //제거 필요
   private String rejectReason;
+  // --
 
-  private LocalDate startDate;
-
-  private LocalDate dueDate;
-
+  // 반납 상태 필드 --
   private LocalDateTime returnedAt;
 
   private String returnedBy;
+  // --
 
   @Column(nullable = false)
   private int extensionCount;
@@ -95,6 +102,7 @@ public class LockerRental extends BaseTimeEntity {
   @Embedded
   private LockerRentalTerms rentalTerms;
 
+  // SnapShot 기록 (연관 Locker 삭제 시 기록 용으로 필요)
   @Column(nullable = false)
   private String zoneNameSnapshot;
 
@@ -129,6 +137,48 @@ public class LockerRental extends BaseTimeEntity {
     this.lockerLabelSnapshot = locker.getLabel();
     this.lockerRowIndexSnapshot = locker.getRowIndex();
     this.lockerColumnIndexSnapshot = locker.getColumnIndex();
+  }
+
+  public void approve(String adminNameToApprove, LocalDateTime now, LockerPolicy policy) {
+    if (this.status != LockerRentalStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_STATUS_TRANSITION_EXCEPTION);
+    }
+    this.status = LockerRentalStatus.APPROVED;
+    this.approvedAt = now;
+    this.approvedBy = adminNameToApprove;
+    this.startDate = now.toLocalDate();
+    this.dueDate = policy.calculateRentalDueDate(now.toLocalDate());
+  }
+
+  public void reject(String adminNameToReject, LocalDateTime now) {
+    if (this.status != LockerRentalStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_STATUS_TRANSITION_EXCEPTION);
+    }
+    this.status = LockerRentalStatus.REJECTED;
+    this.rejectedAt = now;
+    this.rejectedBy = adminNameToReject;
+  }
+
+  public void returnLocker(String adminNameToReturn, LocalDateTime now) {
+    if (this.status != LockerRentalStatus.APPROVED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_STATUS_TRANSITION_EXCEPTION);
+    }
+    this.status = LockerRentalStatus.RETURNED;
+    this.returnedAt = now;
+    this.returnedBy = adminNameToReturn;
+  }
+
+  public void extend(LocalDateTime now, LockerPolicy policy) {
+    if (this.status != LockerRentalStatus.APPROVED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_STATUS_TRANSITION_EXCEPTION);
+    }
+    //최대 연장 횟수 초과 시 에러
+    if (policy.isExceededMaxExtensionCount(this.extensionCount + 1)) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_EXTENSION_LIMIT_EXCEEDED);
+    }
+
+    this.extensionCount++;
+    this.dueDate = policy.calculateExtendedRentalDueDate(this.dueDate);
   }
 
   /**

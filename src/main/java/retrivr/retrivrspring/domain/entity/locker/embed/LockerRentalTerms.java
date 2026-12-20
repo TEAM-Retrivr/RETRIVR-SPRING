@@ -2,6 +2,7 @@ package retrivr.retrivrspring.domain.entity.locker.embed;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -43,6 +44,10 @@ public class LockerRentalTerms {
         .build();
     instance.validate();
     return instance;
+  }
+
+  public LocalDate calculateRentalDueDate(LocalDate rentalStartDate) {
+    return rentalStartDate.plusDays(this.rentalDays);
   }
 
   public void validate() {

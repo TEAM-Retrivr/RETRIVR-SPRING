@@ -224,15 +224,26 @@ public enum ErrorCode {
 
     // 13200: Locker Rental Error
     INVALID_LOCKER_RENTAL_VALUE(HttpStatus.BAD_REQUEST, 13200, "사물함 대여 정보가 올바르지 않습니다."),
+    LOCKER_RENTAL_STATUS_TRANSITION_EXCEPTION(HttpStatus.CONFLICT, 13201, "사물함 대여 상태를 전환할 수 없습니다."),
+    LOCKER_RENTAL_NOT_FOUND(HttpStatus.NOT_FOUND, 13202, "사물함 대여 정보를 찾을 수 없습니다."),
+    LOCKER_RENTAL_UNAVAILABLE(HttpStatus.CONFLICT, 13203, "현재 신청할 수 없는 사물함입니다."),
+    LOCKER_BORROWER_MISMATCH(HttpStatus.FORBIDDEN, 13204, "대여자 확인 정보가 일치하지 않습니다."),
+    LOCKER_TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, 13205, "현재 유의사항에 동의해야 합니다."),
 
     // 13300: Locker Policy Error
     INVALID_LOCKER_POLICY_VALUE(HttpStatus.BAD_REQUEST, 13300, "사물함 정책 정보가 올바르지 않습니다."),
+    LOCKER_POLICY_NOT_FOUND(HttpStatus.NOT_FOUND, 13301, "사물함 정책 정보가 없습니다."),
 
     // 13400: Locker Borrower Field Error
     INVALID_LOCKER_BORROWER_FIELD_VALUE(HttpStatus.BAD_REQUEST, 13400, "사물함 대여자 필드 정보가 올바르지 않습니다."),
+    ILLEGAL_LOCKER_BORROWER_LABEL(HttpStatus.BAD_REQUEST, 13401, "대여자 입력 필드 정보가 올바르지 않습니다."),
 
     // 13500: Locker Rental Extension Error
-    INVALID_LOCKER_RENTAL_EXTENSION_VALUE(HttpStatus.BAD_REQUEST, 13500, "사물함 대여 연장 정보가 올바르지 않습니다.")
+    INVALID_LOCKER_RENTAL_EXTENSION_VALUE(HttpStatus.BAD_REQUEST, 13500, "사물함 대여 연장 정보가 올바르지 않습니다."),
+    LOCKER_RENTAL_EXTENSION_LIMIT_EXCEEDED(HttpStatus.CONFLICT, 13501, "사물함 대여 연장 최대 횟수를 초과했습니다."),
+    LOCKER_RENTAL_EXTENSION_STATUS_TRANSITION_EXCEPTION(HttpStatus.CONFLICT, 13502, "사물함 대여 연장에 대한 상태를 전환할 수 없습니다."),
+    LOCKER_RENTAL_EXTENSION_NOT_FOUND(HttpStatus.NOT_FOUND, 13503, "사물함 대여 연장 정보가 없습니다."),
+    LOCKER_RENTAL_EXTENSION_ALREADY_REQUESTED(HttpStatus.CONFLICT, 13504, "처리 대기 중인 연장 신청이 있습니다."),
     ;
 
     private final HttpStatus httpStatus;

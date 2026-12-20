@@ -3,6 +3,7 @@ package retrivr.retrivrspring.domain.entity.locker.embed;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+import java.util.Map;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,7 +24,7 @@ public class LockerBorrowerInfo {
   @Column(name = "borrower_name", nullable = false)
   private String name;
 
-  @Column(name = "borrower_phone", nullable = false)
+  @Column(name = "borrower_phone")
   private String phone;
 
   @Column(name = "borrower_email")
@@ -46,7 +47,12 @@ public class LockerBorrowerInfo {
 
   public void validate() {
     validateName(this.name);
-    validatePhone(this.phone);
+    if ((phone == null || phone.isBlank()) == (email == null || email.isBlank())) {
+      throw new DomainException(ErrorCode.INVALID_LOCKER_RENTAL_VALUE, "전화번호 또는 이메일 중 하나를 입력해야 합니다.");
+    }
+    if (phone != null) {
+      validatePhone(this.phone);
+    }
     validateEmail(this.email);
   }
 
