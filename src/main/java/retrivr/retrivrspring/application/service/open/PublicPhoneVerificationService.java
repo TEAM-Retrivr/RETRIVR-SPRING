@@ -148,9 +148,16 @@ public class PublicPhoneVerificationService {
       String rawToken,
       PhoneVerificationPurpose purpose
   ) {
+    validateAndConsumePhoneVerificationToken(tokenId, rawToken, purpose, null);
+  }
+
+  @Transactional
+  public void validateAndConsumePhoneVerificationToken(
+      String tokenId, String rawToken, PhoneVerificationPurpose purpose, String requestedPhone
+  ) {
     LocalDateTime now = LocalDateTime.now();
 
-    PhoneVerificationToken token = phoneVerificationTokenRepository.findById(tokenId)
+    PhoneVerificationToken token = phoneVerificationTokenRepository.findByIdWithLock(tokenId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_PHONE_VERIFICATION_TOKEN));
 
     if (!passwordEncoder.matches(rawToken, token.getTokenHash())) {
@@ -163,6 +170,11 @@ public class PublicPhoneVerificationService {
 
     if (token.isExpired(now)) {
       throw new ApplicationException(ErrorCode.EXPIRED_PHONE_VERIFICATION_TOKEN);
+    }
+
+    if (requestedPhone != null && !new PhoneNumber(requestedPhone).getPhone()
+        .equals(token.getPhoneVerification().getPhone().getPhone())) {
+      throw new ApplicationException(ErrorCode.PHONE_VERIFICATION_TOKEN_MISMATCH);
     }
 
     phoneVerificationRepository.delete(token.getPhoneVerification());

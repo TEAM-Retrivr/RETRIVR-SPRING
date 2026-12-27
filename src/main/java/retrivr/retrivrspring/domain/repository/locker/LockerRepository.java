@@ -1,6 +1,8 @@
 package retrivr.retrivrspring.domain.repository.locker;
 
 import java.util.*;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
 import retrivr.retrivrspring.domain.entity.locker.enumerate.LockerEnableStatus;
@@ -21,6 +23,13 @@ public interface LockerRepository extends JpaRepository<Locker, UUID>,
   int deleteAllByZoneId(@Param("zone") LockerZone zone);
 
   List<Locker> findAllByZoneOrderByRowIndexAscColumnIndexAsc(LockerZone zone);
+
+  @EntityGraph(attributePaths = {"zone", "zone.organization", "parentLocker"})
+  List<Locker> findAllByZoneInOrderByRowIndexAscColumnIndexAsc(Collection<LockerZone> zones);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select locker from Locker locker where locker.id = :lockerId")
+  Optional<Locker> findByIdForUpdate(@Param("lockerId") UUID lockerId);
 
   Optional<Locker> findByIdAndZoneOrganization(UUID id, Organization organization);
 

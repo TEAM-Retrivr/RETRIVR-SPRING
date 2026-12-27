@@ -27,6 +27,11 @@ public class HmacPublicIdGenerator implements PublicIdGenerator {
   }
 
   @Override
+  public String generateLockerRentalId(Long organizationId) {
+    return "LCK-" + orgToken(organizationId) + "-" + randomBase(10, BASE62);
+  }
+
+  @Override
   public String generateItemId(Long organizationId) {
     return "ITM-" + orgToken(organizationId) + "-" + randomBase(10, BASE62);
   }
