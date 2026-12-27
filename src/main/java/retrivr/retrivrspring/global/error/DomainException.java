@@ -11,6 +11,7 @@ public class DomainException extends RuntimeException {
   private final String detail;
 
   public DomainException(ErrorCode errorCode) {
+    super(errorCode.getMessage());
     this.errorCode = errorCode;
     this.detail = "";
   }
