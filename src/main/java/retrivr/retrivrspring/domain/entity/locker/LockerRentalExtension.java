@@ -65,8 +65,6 @@ public class LockerRentalExtension extends BaseTimeEntity {
 
   private String rejectedBy;
 
-  private String rejectReason;
-
   @Column(nullable = false)
   private LocalDate previousDueDate;
 
@@ -86,6 +84,26 @@ public class LockerRentalExtension extends BaseTimeEntity {
         .build();
     instance.validateForCreation();
     return instance;
+  }
+
+  public void approve(String approvedBy, LocalDateTime now) {
+    if (this.status != LockerExtensionStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_EXTENSION_STATUS_TRANSITION_EXCEPTION);
+    }
+
+    this.approvedBy = approvedBy;
+    this.approvedAt = now;
+    this.status = LockerExtensionStatus.APPROVED;
+  }
+
+  public void reject(String rejectedBy, LocalDateTime now) {
+    if (this.status != LockerExtensionStatus.REQUESTED) {
+      throw new DomainException(ErrorCode.LOCKER_RENTAL_EXTENSION_STATUS_TRANSITION_EXCEPTION);
+    }
+
+    this.rejectedBy = rejectedBy;
+    this.rejectedAt = now;
+    this.status = LockerExtensionStatus.REJECTED;
   }
 
   /**
@@ -132,12 +150,6 @@ public class LockerRentalExtension extends BaseTimeEntity {
   private void validateRejectedBy(String rejectedBy) {
     if (rejectedBy != null && rejectedBy.codePointCount(0, rejectedBy.length()) > 255) {
       throw new DomainException(ErrorCode.INVALID_LOCKER_RENTAL_EXTENSION_VALUE, "rejectedBy 값은 255자 이하여야 합니다.");
-    }
-  }
-
-  private void validateRejectReason(String rejectReason) {
-    if (rejectReason != null && rejectReason.codePointCount(0, rejectReason.length()) > 255) {
-      throw new DomainException(ErrorCode.INVALID_LOCKER_RENTAL_EXTENSION_VALUE, "rejectReason 값은 255자 이하여야 합니다.");
     }
   }
 
