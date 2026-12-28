@@ -2,6 +2,7 @@ package retrivr.retrivrspring.application.service.admin.membership.subscription;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassService;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
@@ -83,7 +84,8 @@ public class SubscriptionStartCompletionService {
     subscription.failStart(payment.getFailedAt());
   }
 
-  @Transactional
+  // 활성화 트랜잭션의 롤백이 끝난 뒤 보상 필요 상태를 독립적으로 커밋한다.
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void requireCompensation(String paymentId, String reason) {
     Payment payment = paymentRepository.findWithLockById(paymentId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
