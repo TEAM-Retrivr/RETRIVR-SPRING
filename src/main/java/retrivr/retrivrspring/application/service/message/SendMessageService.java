@@ -4,7 +4,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import retrivr.retrivrspring.application.port.message.NotificationChannel;
+import retrivr.retrivrspring.application.port.message.NotificationRequest;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
+import retrivr.retrivrspring.domain.entity.rental.Borrower;
 import retrivr.retrivrspring.domain.entity.rental.Rental;
 import retrivr.retrivrspring.domain.message.MessageType;
 import retrivr.retrivrspring.domain.message.SendAllOverdueReminderPolicy;
@@ -103,7 +106,8 @@ public class SendMessageService {
   }
 
   private boolean dispatch(MessageType messageType, Rental rental, LocalDate sentDate) {
-    var notification = notificationFactory.create(messageType, rental);
+    NotificationChannel channel = resolveChannel(rental.getBorrower());
+    NotificationRequest notification = notificationFactory.create(messageType, rental, channel);
     NotificationDispatchResult result = notificationDispatcher.dispatch(notification, rental);
     notificationHistoryRecorder.record(rental, notification, result, sentDate);
     return result.hasSuccess();
@@ -120,5 +124,23 @@ public class SendMessageService {
     }
     rentalRepository.findFetchRentalItemUnitsByRentalIn(rentals);
     return rentals;
+  }
+
+  private NotificationChannel resolveChannel(Borrower borrower) {
+    if (borrower == null) {
+      throw new ApplicationException(ErrorCode.BORROWER_CONTACT_NOT_FOUND);
+    }
+
+    if (hasText(borrower.getPhoneNumber())) {
+      return NotificationChannel.ALIM_TALK;
+    }
+    if (hasText(borrower.getEmail())) {
+      return NotificationChannel.EMAIL;
+    }
+    throw new ApplicationException(ErrorCode.BORROWER_CONTACT_NOT_FOUND);
+  }
+
+  private boolean hasText(String value) {
+    return value != null && !value.isBlank();
   }
 }

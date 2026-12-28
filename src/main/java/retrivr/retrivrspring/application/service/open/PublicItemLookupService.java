@@ -4,12 +4,16 @@ import lombok.RequiredArgsConstructor;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import retrivr.retrivrspring.application.port.image.ImageStoragePort;
 import retrivr.retrivrspring.application.vo.DefaultNormalizedCursorPageSearchSize;
 import retrivr.retrivrspring.domain.entity.item.Item;
 import retrivr.retrivrspring.domain.entity.item.ItemUnit;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipLevel;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.repository.item.ItemRepository;
 import retrivr.retrivrspring.domain.repository.item.ItemUnitRepository;
+import retrivr.retrivrspring.domain.repository.membership.pass.MembershipPassRepository;
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
@@ -27,6 +31,8 @@ public class PublicItemLookupService {
   private final ItemRepository itemRepository;
   private final ItemUnitRepository itemUnitRepository;
   private final OrganizationRepository organizationRepository;
+  private final MembershipPassRepository membershipPassRepository;
+  private final ImageStoragePort imageStoragePort;
 
   public PublicItemListPageResponse publicOrganizationItemListLookup(Long organizationId,
       Long cursor, int size) {
@@ -51,27 +57,51 @@ public class PublicItemLookupService {
         .map(PublicItemSummary::from)
         .toList();
 
-    return new PublicItemListPageResponse(organizationId, organization.getName(), content, nextCursor);
+    String profileImageUrl = organization.getProfileImageKey() == null
+        ? null
+        : imageStoragePort.createPresignedDownloadUrl(organization.getProfileImageKey());
+    return new PublicItemListPageResponse(
+        organizationId,
+        organization.getName(),
+                organization.getDescription(),
+        profileImageUrl,
+        content,
+        nextCursor
+    );
   }
 
   public PublicItemDetailResponse publicOrganizationItemLookup(Long itemId) {
     Item item = itemRepository.findFetchItemBorrowerFieldsById(itemId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM));
+    if (item.isDeleted()) {
+      throw new ApplicationException(ErrorCode.NOT_FOUND_ITEM);
+    }
     item.getOrganization().assertOperating();
 
     List<BorrowerRequirement> borrowerRequirements = item.getItemBorrowerFields().stream()
         .map(BorrowerRequirement::from)
         .toList();
+    MembershipLevel membershipLevel = getMembershipLevel(item.getOrganization());
     if (!item.isUnitType()) {
-      return new PublicItemDetailResponse(List.of(), borrowerRequirements, item.getItemManagementType());
+      return new PublicItemDetailResponse(
+          List.of(), borrowerRequirements, item.getItemManagementType(), membershipLevel);
     }
 
-    List<ItemUnit> allByItemId = itemUnitRepository.findAllByItemId(itemId);
+    List<ItemUnit> activeItemUnits = itemUnitRepository.findAllByItemIdAndDeletedAtIsNull(itemId);
 
-    List<PublicItemUnitSummary> list = allByItemId.stream()
+    List<PublicItemUnitSummary> list = activeItemUnits.stream()
         .map(PublicItemUnitSummary::from)
         .toList();
 
-    return new PublicItemDetailResponse(list, borrowerRequirements, item.getItemManagementType());
+    return new PublicItemDetailResponse(
+        list, borrowerRequirements, item.getItemManagementType(), membershipLevel);
+  }
+
+  private MembershipLevel getMembershipLevel(Organization organization) {
+    return membershipPassRepository
+        .findFirstByOrganizationAndStatusOrderBySequenceDesc(
+            organization, MembershipPassStatus.ACTIVE)
+        .map(membershipPass -> membershipPass.getLevel())
+        .orElse(MembershipLevel.FREE);
   }
 }

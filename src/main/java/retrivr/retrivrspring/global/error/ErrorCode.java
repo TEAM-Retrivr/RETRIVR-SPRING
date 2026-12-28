@@ -23,6 +23,7 @@ public enum ErrorCode {
     SEARCH_LOG_NOT_FOUND_EXCEPTION(HttpStatus.NOT_FOUND, 2007, "존재하지 않는 검색 로그입니다."),
     BAD_REQUEST_EXCEPTION(HttpStatus.BAD_REQUEST, 2008, "잘못된 요청입니다."),
     UNSUPPORTED_NOTIFICATION_MESSAGE_TYPE(HttpStatus.INTERNAL_SERVER_ERROR, 2009, "지원하지 않는 알림 메시지 타입입니다."),
+    VERSION_CONFLICT(HttpStatus.CONFLICT, 2010, "데이터가 변경되었습니다. 다시 조회해 주세요."),
 
     // 3000: Organization Error
     NO_SEARCH_KEYWORD_EXCEPTION(HttpStatus.BAD_REQUEST, 3000, "단체 찾기 요청 키워드가 없습니다."),
@@ -47,6 +48,15 @@ public enum ErrorCode {
     ITEM_UNIT_NOT_ALLOWED_FOR_NON_UNIT_TYPE(HttpStatus.BAD_REQUEST, 4011, "Non Unit 타입 물건은 고유번호를 사용할 수 없습니다."),
     CANNOT_CONVERT_NON_UNIT_ITEM_WITH_UNAVAILABLE_QUANTITY_TO_UNIT(HttpStatus.BAD_REQUEST, 4012, "대여 불가능 수량이 있는 비유닛 물품은 유닛 물품으로 변경할 수 없습니다."),
     ITEM_PUBLIC_ID_GENERATE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, 4013, "아이템 공개 ID 생성에 실패했습니다."),
+
+    ITEM_DELETE_WITH_ACTIVE_RENTAL(HttpStatus.CONFLICT, 4014, "대여 요청이 진행 중이거나 대여 중인 물품은 삭제할 수 없습니다."),
+    ITEM_UNIT_DELETE_WITH_ACTIVE_RENTAL(HttpStatus.CONFLICT, 4015, "대여 요청이 진행 중이거나 대여 중인 물품은 삭제할 수 없습니다."),
+    DUPLICATE_ITEM_UNIT_LABEL(HttpStatus.BAD_REQUEST, 4016, "이미 사용 중인 이름입니다. 다른 이름을 입력해 주세요."),
+    DELETED_ITEM_UNIT_LABEL(HttpStatus.BAD_REQUEST, 4017, "이전에 삭제한 물품과 같은 이름은 다시 사용할 수 없습니다. 다른 이름을 입력해 주세요."),
+    DUPLICATE_ITEM_UNIT_ID_IN_REQUEST(HttpStatus.BAD_REQUEST, 4018, "한 요청에서 동일한 물품 고유번호를 중복으로 사용할 수 없습니다."),
+
+    //4100: ItemBorrowerField Error
+    TOO_MANY_ITEM_BORROWER_FIELD(HttpStatus.BAD_REQUEST, 4100, "대여 요청 입력 필드는 이름과 연락처를 제외하고 4개 이하여야 합니다."),
 
     //5000: Rental Error
     ILLEGAL_BORROWER_LABEL(HttpStatus.BAD_REQUEST, 5000, "대여자 라벨이 잘못되었습니다."),
@@ -107,6 +117,11 @@ public enum ErrorCode {
 
     TOO_MANY_PHONE_VERIFICATION_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, 7408, "핸드폰 번호 인증 시도가 너무 많습니다."),
 
+    // 7500: Borrow Email Verification Token Error
+    BORROW_EMAIL_VERIFICATION_TOKEN_NOT_FOUND(HttpStatus.NOT_FOUND, 7500, "대여 이메일 인증 토큰이 없습니다."),
+    BORROW_EMAIL_VERIFICATION_TOKEN_MISMATCH(HttpStatus.BAD_REQUEST, 7501, "대여 이메일 인증 토큰이 일치하지 않습니다."),
+    BORROW_EMAIL_VERIFICATION_TOKEN_EXPIRED(HttpStatus.BAD_REQUEST, 7502, "대여 이메일 인증 토큰이 만료되었습니다."),
+
     // 8000: Password Reset Error
     PASSWORD_RESET_TOKEN_NOT_FOUND(HttpStatus.BAD_REQUEST, 8000, "비밀번호 재설정 토큰이 존재하지 않습니다."),
     PASSWORD_RESET_TOKEN_INVALID(HttpStatus.BAD_REQUEST, 8001, "비밀번호 재설정 토큰이 유효하지 않습니다."),
@@ -127,6 +142,7 @@ public enum ErrorCode {
 
     // 10000: Borrower Error
     INVALID_PHONE_NUMBER_EXCEPTION(HttpStatus.BAD_REQUEST, 10000, "유효하지 않은 전화번호입니다."),
+    BORROWER_CONTACT_NOT_FOUND(HttpStatus.BAD_REQUEST, 10001, "대여자 연락처가 없습니다."),
 
     // 11000: File Storage Error
     NOT_ALLOWED_IMAGE_CONTENT_TYPE(HttpStatus.BAD_REQUEST, 11000, "저장할 수 없는 이미지 컨텐츠 유형입니다."),
@@ -181,7 +197,44 @@ public enum ErrorCode {
     DO_NOT_GET_PAYMENT(HttpStatus.CONFLICT, 12405, "연결된 결제 내역을 가져올 수 없습니다."),
     PAYMENT_CONFIRMATION_PENDING(HttpStatus.ACCEPTED, 12406, "결제 결과를 확인하고 있습니다. 다시 결제하지 마세요."),
     // 12500: Payment Method Error
-    NOT_DELETABLE_DEFAULT_PAYMENT_METHOD(HttpStatus.BAD_REQUEST, 12505, "기본 결제수단은 삭제할 수 없습니다.")
+    NOT_DELETABLE_DEFAULT_PAYMENT_METHOD(HttpStatus.BAD_REQUEST, 12505, "기본 결제수단은 삭제할 수 없습니다."),
+
+    // 13000: Locker Zone Error
+    INVALID_LOCKER_ZONE_VALUE(HttpStatus.BAD_REQUEST, 13000, "사물함 구역 정보가 올바르지 않습니다."),
+    LOCKER_ZONE_NOT_FOUND(HttpStatus.NOT_FOUND, 13001, "사물함 구역을 찾을 수 없습니다."),
+    DUPLICATE_LOCKER_ZONE_NAME(HttpStatus.CONFLICT, 13002, "이미 사용된 사물함 구역 이름입니다."),
+    INVALID_LOCKER_ZONE_ORDER(HttpStatus.BAD_REQUEST, 13004, "해당 기관의 모든 구역을 중복 없이 지정해야 합니다."),
+    LOCKER_ACTIVE_RENTAL_EXISTS(HttpStatus.CONFLICT, 13005, "진행 중인 대여가 있어 사물함 배치를 변경할 수 없습니다."),
+    LOCKER_ZONE_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, 13006, "생성 가능한 사물함 구역의 최대 개수를 초과했습니다."),
+
+    // 13100: Locker Error
+    INVALID_LOCKER_VALUE(HttpStatus.BAD_REQUEST, 13100, "사물함 정보가 올바르지 않습니다."),
+    LOCKER_NOT_FOUND(HttpStatus.NOT_FOUND, 13101, "사물함을 찾을 수 없습니다."),
+    INVALID_LOCKER_COMBINATION(HttpStatus.BAD_REQUEST, 13102, "같은 구역의 인접한 사물함 두 개를 직사각형으로만 병합할 수 있습니다."),
+
+    DUPLICATE_LOCKER_LABEL(HttpStatus.CONFLICT, 13103, "같은 구역에서 이미 사용된 사물함 라벨입니다."),
+    LOCKER_ALREADY_ENABLED(HttpStatus.CONFLICT, 13104, "이미 활성화된 사물함입니다."),
+    LOCKER_ALREADY_DISABLED(HttpStatus.CONFLICT, 13105, "이미 비활성화된 사물함입니다."),
+    LOCKER_DISABLED(HttpStatus.CONFLICT, 13106, "비활성화된 사물함은 대여 가능 여부를 변경할 수 없습니다."),
+    LOCKER_RENTAL_ENABLE_NOT_ALLOWED(HttpStatus.CONFLICT, 13107, "대여 불가 상태의 사물함만 대여 가능 상태로 변경할 수 있습니다."),
+    LOCKER_RENTAL_ALREADY_DISABLED(HttpStatus.CONFLICT, 13108, "이미 대여 불가 상태인 사물함입니다."),
+    LOCKER_OWNER_MISMATCH(HttpStatus.UNAUTHORIZED, 13109,"사물함 접근에 대한 권한이 없습니다."),
+    LOCKER_NOT_ADJACENT(HttpStatus.BAD_REQUEST, 13110, "상하좌우로 인접한 사물함만 병합할 수 있습니다."),
+    LOCKER_COMBINED_ENABLE_NOT_ALLOWED(HttpStatus.CONFLICT, 13111, "병합된 구성원 사물함은 개별적으로 활성화할 수 없습니다."),
+    LOCKER_NOT_REPRESENTATIVE(HttpStatus.CONFLICT, 13112, "병합할 부모 사물함은 대표 사물함이어야 합니다."),
+    LOCKER_SELF_COMBINATION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, 13113, "사물함은 자기 자신과 병합할 수 없습니다."),
+
+    // 13200: Locker Rental Error
+    INVALID_LOCKER_RENTAL_VALUE(HttpStatus.BAD_REQUEST, 13200, "사물함 대여 정보가 올바르지 않습니다."),
+
+    // 13300: Locker Policy Error
+    INVALID_LOCKER_POLICY_VALUE(HttpStatus.BAD_REQUEST, 13300, "사물함 정책 정보가 올바르지 않습니다."),
+
+    // 13400: Locker Borrower Field Error
+    INVALID_LOCKER_BORROWER_FIELD_VALUE(HttpStatus.BAD_REQUEST, 13400, "사물함 대여자 필드 정보가 올바르지 않습니다."),
+
+    // 13500: Locker Rental Extension Error
+    INVALID_LOCKER_RENTAL_EXTENSION_VALUE(HttpStatus.BAD_REQUEST, 13500, "사물함 대여 연장 정보가 올바르지 않습니다.")
     ;
 
     private final HttpStatus httpStatus;

@@ -2,6 +2,7 @@ package retrivr.retrivrspring.domain.repository.rental;
 
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -24,8 +25,7 @@ public interface RentalRepository
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Rental r where r.id = :rentalId")
-    @EntityGraph(attributePaths = {"rentalItems", "organization"})
-    Optional<Rental> findFetchRentalItemAndOrganizationByIdWithLock(@Param("rentalId") Long rentalId);
+    Optional<Rental> findByIdForUpdate(@Param("rentalId") Long rentalId);
 
     @Query("select r from Rental r where r.id in :rentalIds")
     @EntityGraph(attributePaths = {"borrower", "rentalItems", "organization"})
@@ -57,6 +57,11 @@ public interface RentalRepository
 
     // 전체 REQUESTED 개수
     int countByOrganization_IdAndStatus(Long organizationId, RentalStatus status);
+
+    boolean existsByRentalItems_Item_IdAndStatusIn(Long itemId,
+        Collection<RentalStatus> statuses);
+
+    boolean existsByRentalItemUnits_ItemUnit_Id(Long itemUnitId);
 
     // 최신 2건 Projection
     @Query("""

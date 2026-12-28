@@ -7,14 +7,14 @@ import retrivr.retrivrspring.domain.entity.item.enumerate.ItemUnitStatus;
 import retrivr.retrivrspring.global.error.DomainException;
 import retrivr.retrivrspring.global.error.ErrorCode;
 
+import java.time.LocalDateTime;
+
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
 @Entity
-@Table(name = "item_unit", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"item_id", "label"})
-})
+@Table(name = "item_unit")
 public class ItemUnit extends BaseTimeEntity {
 
   @Id
@@ -33,13 +33,25 @@ public class ItemUnit extends BaseTimeEntity {
   @Column(nullable = false, length = 20)
   private ItemUnitStatus status;
 
+  @Column(name = "deleted_at")
+  private LocalDateTime deletedAt;
+
   /**
    * 현재 유닛이 대여 가능한 상태인지 확인한다.
    * AVAILABLE 상태일 때만 새 대여 요청을 받을 수 있다.
    */
   public boolean isRentalAble() {
     validateStatusExists();
-    return this.status == ItemUnitStatus.AVAILABLE;
+    return !isDeleted() && this.status == ItemUnitStatus.AVAILABLE;
+  }
+
+  public boolean isDeleted() {
+    return this.deletedAt != null;
+  }
+
+  public void delete() {
+    validateDeletable();
+    this.deletedAt = LocalDateTime.now();
   }
 
   /**
@@ -186,14 +198,9 @@ public class ItemUnit extends BaseTimeEntity {
 
     if (this.status == ItemUnitStatus.RENTED || this.status == ItemUnitStatus.RENTAL_PENDING) {
       throw new DomainException(
-          ErrorCode.BAD_REQUEST_EXCEPTION,
-          "대여 중이거나 대여 요청 중인 유닛은 삭제할 수 없습니다."
+          ErrorCode.ITEM_UNIT_DELETE_WITH_ACTIVE_RENTAL
       );
     }
-  }
-
-  public boolean hasLabelIn(java.util.Set<String> labels) {
-    return this.label != null && labels.contains(this.label);
   }
 
   public static ItemUnit create(Item item, String label) {
@@ -212,7 +219,7 @@ public class ItemUnit extends BaseTimeEntity {
 
     return ItemUnit.builder()
         .item(item)
-        .label(label)
+        .label(label.trim())
         .status(ItemUnitStatus.AVAILABLE)
         .build();
   }
@@ -224,7 +231,7 @@ public class ItemUnit extends BaseTimeEntity {
           "Item unit label의 값이 빈 값일 수 없습니다."
       );
     }
-    this.label = label;
+    this.label = label.trim();
   }
 
   /**

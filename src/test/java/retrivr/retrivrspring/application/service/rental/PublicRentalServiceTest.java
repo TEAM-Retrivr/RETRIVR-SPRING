@@ -32,6 +32,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import retrivr.retrivrspring.application.event.RentalRequestedEvent;
 import retrivr.retrivrspring.application.port.id.PublicIdGenerator;
 import retrivr.retrivrspring.application.service.admin.auth.AdminCodeVerificationService;
+import retrivr.retrivrspring.application.service.admin.auth.EmailVerificationService;
 import retrivr.retrivrspring.application.service.open.PublicPhoneVerificationService;
 import retrivr.retrivrspring.application.service.open.PublicRentalService;
 import retrivr.retrivrspring.domain.entity.item.Item;
@@ -63,6 +64,7 @@ class PublicRentalServiceTest {
   @Mock private PublicIdGenerator publicIdGenerator;
   @Mock private AdminCodeVerificationService adminCodeVerificationService;
   @Mock private PublicPhoneVerificationService publicPhoneVerificationService;
+  @Mock private EmailVerificationService emailVerificationService;
 
   private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -75,7 +77,9 @@ class PublicRentalServiceTest {
         applicationEventPublisher,
         publicIdGenerator,
         adminCodeVerificationService,
-        publicPhoneVerificationService
+        publicPhoneVerificationService,
+        emailVerificationService,
+        mock(retrivr.retrivrspring.application.service.support.RentalItemLockService.class)
     );
   }
 
@@ -107,8 +111,9 @@ class PublicRentalServiceTest {
   @Test
   @DisplayName("PR-01: item not found")
   void requestRental_itemNotFound() {
-    when(itemRepository.findFetchItemBorrowerFieldsById(10L)).thenReturn(Optional.empty());
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.empty());
     PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
+    when(req.itemUnitId()).thenReturn(null);
 
     assertThatThrownBy(() -> service().requestRental(10L, req))
         .isInstanceOf(ApplicationException.class)
@@ -119,13 +124,31 @@ class PublicRentalServiceTest {
   }
 
   @Test
+  @DisplayName("deleted item is not rentable")
+  void requestRental_deletedItem() {
+    Item item = mock(Item.class);
+    when(item.isDeleted()).thenReturn(true);
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
+    PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
+
+    assertThatThrownBy(() -> service().requestRental(10L, req))
+        .isInstanceOf(ApplicationException.class)
+        .extracting(e -> ((ApplicationException) e).getErrorCode())
+        .isEqualTo(ErrorCode.NOT_FOUND_ITEM);
+
+    verify(publicPhoneVerificationService, never())
+        .validateAndConsumePhoneVerificationToken(any(), any(), any());
+    verify(rentalRepository, never()).save(any());
+  }
+
+  @Test
   @DisplayName("PR-02: 탈퇴한 단체의 물건에는 대여를 요청할 수 없고 인증 토큰도 소모되지 않는다")
   void requestRental_withdrawnOrg() {
     Organization org = mockOrg(1L);
     doThrow(new DomainException(ErrorCode.NOT_FOUND_ORGANIZATION))
         .when(org).assertOperating();
     Item item = mockItem(10L, true, org);
-    when(itemRepository.findFetchItemBorrowerFieldsById(10L)).thenReturn(Optional.of(item));
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
     PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
 
     assertThatThrownBy(() -> service().requestRental(10L, req))
@@ -143,13 +166,15 @@ class PublicRentalServiceTest {
   void requestRental_borrowerFieldValidationFail() {
     Organization org = mockOrg(1L);
     Item item = mockItem(10L, true, org);
-    when(itemRepository.findFetchItemBorrowerFieldsById(10L)).thenReturn(Optional.of(item));
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
 
     PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
     when(req.itemUnitId()).thenReturn(null);
     when(req.renterFields()).thenReturn(Map.of("department", "engineering"));
     when(req.name()).thenReturn("tester");
     when(req.phone()).thenReturn("010-0000-0000");
+    when(req.tokenId()).thenReturn("token-id");
+    when(req.rawToken()).thenReturn("raw-token");
 
     doThrow(new DomainException(ErrorCode.ILLEGAL_BORROWER_LABEL, "bad fields"))
         .when(item).validationItemBorrowerFieldsWith(anyMap());
@@ -159,17 +184,52 @@ class PublicRentalServiceTest {
   }
 
   @Test
+  @DisplayName("이메일 인증 토큰으로 대여를 요청하고 정규화된 이메일을 저장한다")
+  void requestRental_success_withEmailVerification() {
+    Organization org = mockOrg(1L);
+    Item item = mockItem(10L, true, org);
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
+
+    PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
+    when(req.itemUnitId()).thenReturn(null);
+    when(req.renterFields()).thenReturn(Map.of("department", "engineering"));
+    when(req.name()).thenReturn("tester");
+    when(req.email()).thenReturn(" Borrower@Example.COM ");
+    when(req.emailVerificationToken()).thenReturn("bet_raw");
+
+    doAnswer(inv -> {
+      Rental savedRental = inv.getArgument(0);
+      setRentalId(savedRental, 1L);
+      return null;
+    }).when(rentalRepository).saveAndFlush(any(Rental.class));
+    ArgumentCaptor<Rental> rentalCaptor = ArgumentCaptor.forClass(Rental.class);
+
+    service().requestRental(10L, req);
+
+    verify(emailVerificationService).validateAndConsumeBorrowToken(
+        " Borrower@Example.COM ", "bet_raw");
+    verify(publicPhoneVerificationService, never())
+        .validateAndConsumePhoneVerificationToken(any(), any(), any());
+    verify(rentalRepository).saveAndFlush(rentalCaptor.capture());
+    assertThat(rentalCaptor.getValue().getBorrower().getEmail())
+        .isEqualTo("borrower@example.com");
+    assertThat(rentalCaptor.getValue().getBorrower().getPhone()).isNull();
+  }
+
+  @Test
   @DisplayName("PR-06: success without unit")
   void requestRental_success_withoutUnit() {
     Organization org = mockOrg(1L);
     Item item = mockItem(10L, true, org);
-    when(itemRepository.findFetchItemBorrowerFieldsById(10L)).thenReturn(Optional.of(item));
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
 
     PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
     when(req.itemUnitId()).thenReturn(null);
     when(req.renterFields()).thenReturn(Map.of("department", "engineering"));
     when(req.name()).thenReturn("tester");
     when(req.phone()).thenReturn("010-0000-0000");
+    when(req.tokenId()).thenReturn("token-id");
+    when(req.rawToken()).thenReturn("raw-token");
 
     doNothing().when(item).validationItemBorrowerFieldsWith(anyMap());
     ArgumentCaptor<Rental> rentalCaptor = ArgumentCaptor.forClass(Rental.class);
@@ -195,14 +255,17 @@ class PublicRentalServiceTest {
     Item item = mockItem(10L, true, org);
     ItemUnit unit = mockUnit(10L, 99L, true, "unit-99");
 
-    when(itemRepository.findFetchItemBorrowerFieldsById(10L)).thenReturn(Optional.of(item));
-    when(itemUnitRepository.findById(99L)).thenReturn(Optional.of(unit));
+    when(itemRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(item));
+    when(itemUnitRepository.findByIdAndItemIdAndDeletedAtIsNull(99L, item.getId()))
+        .thenReturn(Optional.of(unit));
 
     PublicRentalCreateRequest req = mock(PublicRentalCreateRequest.class);
     when(req.itemUnitId()).thenReturn(99L);
     when(req.renterFields()).thenReturn(Map.of("department", "engineering"));
     when(req.name()).thenReturn("tester");
     when(req.phone()).thenReturn("010-0000-0000");
+    when(req.tokenId()).thenReturn("token-id");
+    when(req.rawToken()).thenReturn("raw-token");
 
     doNothing().when(item).validationItemBorrowerFieldsWith(anyMap());
     doAnswer(inv -> {
@@ -256,7 +319,7 @@ class PublicRentalServiceTest {
     when(borrower.getAdditionalBorrowerInfo()).thenReturn(info);
     when(borrower.hasAdditionalInfo()).thenReturn(true);
     when(borrower.getName()).thenReturn("tester");
-    when(borrower.getPhoneNumber()).thenReturn("01000000000");
+    when(borrower.getContact()).thenReturn("010-0000-0000");
     when(rental.getBorrower()).thenReturn(borrower);
 
     when(rentalRepository.findById(1L)).thenReturn(Optional.of(rental));
@@ -267,7 +330,7 @@ class PublicRentalServiceTest {
     assertThat(res.rentalDuration()).isEqualTo(3);
     assertThat(res.itemUnitLabel()).isNull();
     assertThat(res.borrowerName()).isEqualTo("tester");
-    assertThat(res.contact()).isEqualTo("01000000000");
+    assertThat(res.contact()).isEqualTo("010-0000-0000");
     assertThat(res.guaranteedGoods()).isEqualTo("student-id");
     assertThat(res.borrowerField()).containsEntry("department", "engineering");
     assertThat(res.requestNote()).isEqualTo("need charger");
@@ -305,7 +368,7 @@ class PublicRentalServiceTest {
     when(borrower.getAdditionalBorrowerInfo()).thenReturn(info);
     when(borrower.hasAdditionalInfo()).thenReturn(true);
     when(borrower.getName()).thenReturn("kim");
-    when(borrower.getPhoneNumber()).thenReturn("01012345678");
+    when(borrower.getContact()).thenReturn("010-1234-5678");
     when(rental.getBorrower()).thenReturn(borrower);
 
     when(rentalRepository.findById(2L)).thenReturn(Optional.of(rental));
@@ -316,7 +379,7 @@ class PublicRentalServiceTest {
     assertThat(res.rentalDuration()).isEqualTo(7);
     assertThat(res.itemUnitLabel()).isEqualTo("unit-001");
     assertThat(res.borrowerName()).isEqualTo("kim");
-    assertThat(res.contact()).isEqualTo("01012345678");
+    assertThat(res.contact()).isEqualTo("010-1234-5678");
     assertThat(res.guaranteedGoods()).isEqualTo("government-id");
     assertThat(res.borrowerField()).containsEntry("studentNo", "20251234");
     assertThat(res.requestNote()).isEqualTo("need adapter too");

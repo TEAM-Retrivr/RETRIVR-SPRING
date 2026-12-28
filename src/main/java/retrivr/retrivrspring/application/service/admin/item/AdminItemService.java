@@ -17,17 +17,22 @@ import retrivr.retrivrspring.domain.entity.item.enumerate.ItemManagementType;
 import retrivr.retrivrspring.domain.entity.item.enumerate.ItemUnitStatus;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.entity.organization.enumerate.AdminCodeVerificationPurpose;
+import retrivr.retrivrspring.domain.entity.rental.enumerate.RentalStatus;
 import retrivr.retrivrspring.domain.repository.item.ItemBorrowerFieldRepository;
 import retrivr.retrivrspring.domain.repository.item.ItemRepository;
 import retrivr.retrivrspring.domain.repository.item.ItemUnitRepository;
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
+import retrivr.retrivrspring.domain.repository.rental.RentalRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
 import retrivr.retrivrspring.presentation.admin.item.req.AdminItemCreateRequest;
+import retrivr.retrivrspring.presentation.admin.item.req.AdminItemActivationUpdateRequest;
 import retrivr.retrivrspring.presentation.admin.item.req.AdminItemUnitAvailabilityUpdateRequest;
 import retrivr.retrivrspring.presentation.admin.item.req.AdminItemUpdateRequest;
 import retrivr.retrivrspring.presentation.admin.item.req.BorrowerRequirementRequest;
 import retrivr.retrivrspring.presentation.admin.item.res.AdminItemCreateResponse;
+import retrivr.retrivrspring.presentation.admin.item.res.AdminItemActivationUpdateResponse;
+import retrivr.retrivrspring.presentation.admin.item.res.AdminItemDeleteResponse;
 import retrivr.retrivrspring.presentation.admin.item.res.AdminItemDetailResponse;
 import retrivr.retrivrspring.presentation.admin.item.res.AdminItemListResponse;
 import retrivr.retrivrspring.presentation.admin.item.res.AdminItemPageResponse;
@@ -47,6 +52,7 @@ public class AdminItemService {
     private final ItemRepository itemRepository;
     private final ItemBorrowerFieldRepository itemBorrowerFieldRepository;
     private final ItemUnitRepository itemUnitRepository;
+    private final RentalRepository rentalRepository;
     private final AdminItemUnitChangeClassifier adminItemUnitChangeClassifier;
     private final PublicIdGenerator publicIdGenerator;
     private final AdminCodeVerificationService adminCodeVerificationService;
@@ -75,8 +81,9 @@ public class AdminItemService {
         Item item = itemRepository.findFetchItemBorrowerFieldsByIdAndOrganization_Id(itemId,
                         organizationId)
                 .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM));
+        assertNotDeleted(item);
 
-        List<ItemUnit> itemUnits = itemUnitRepository.findAllByItemId(itemId);
+        List<ItemUnit> itemUnits = findActiveItemUnits(itemId);
         return AdminItemDetailResponse.from(item, item.getItemBorrowerFields(), itemUnits);
     }
 
@@ -90,7 +97,9 @@ public class AdminItemService {
         Item savedItem = issuePublicIdAndSaveItem(organization, request);
 
         List<ItemBorrowerField> borrowerFields = createBorrowerFields(savedItem, requirements);
-        List<ItemUnit> itemUnits = itemUnitRepository.saveAll(savedItem.createUnits(request.unitLabels()));
+        List<ItemUnit> createdItemUnits = savedItem.createUnits(request.unitLabels());
+        savedItem.validateUniqueUnitLabels(createdItemUnits);
+        List<ItemUnit> itemUnits = itemUnitRepository.saveAll(createdItemUnits);
 
         return AdminItemCreateResponse.from(savedItem, borrowerFields, itemUnits);
     }
@@ -105,23 +114,25 @@ public class AdminItemService {
         adminCodeVerificationService.validateAndConsumeAdminCodeVerificationToken(
             organization, AdminCodeVerificationPurpose.ITEM_UPDATE, request.adminCodeVerificationToken());
 
-        Item item = itemRepository.findFetchItemBorrowerFieldsByIdAndOrganization_Id(itemId,
+        Item item = itemRepository.findByIdAndOrganizationIdForUpdate(itemId,
                         organizationId)
                 .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM));
+        assertNotDeleted(item);
 
-        List<ItemUnit> currentItemUnits = itemUnitRepository.findAllByItemId(item.getId());
+        List<ItemUnit> currentItemUnits = itemUnitRepository.findAllByItemIdAndDeletedAtIsNull(
+                item.getId());
         ItemManagementType previousItemManagementType = item.getItemManagementType();
         Integer previousTotalQuantity = item.getTotalQuantity();
         AdminItemUnitChangeSet requestedUnitChangeSet = adminItemUnitChangeClassifier.classify(
                 currentItemUnits,
                 request.unitChanges()
         );
+        List<ItemUnit> resolvedDeleteItemUnits = previousItemManagementType == ItemManagementType.UNIT
+                && request.itemManagementType() == ItemManagementType.NON_UNIT
+                ? currentItemUnits
+                : requestedUnitChangeSet.deleteItemUnits();
         AdminItemUnitChangeSet unitChangeSet = new AdminItemUnitChangeSet(
-                item.resolveDeleteUnitLabelsForTargetType(
-                        request.itemManagementType(),
-                        currentItemUnits,
-                        requestedUnitChangeSet.deleteUnitLabels()
-                ),
+                resolvedDeleteItemUnits,
                 requestedUnitChangeSet.createLabels(),
                 requestedUnitChangeSet.renameCommands()
         );
@@ -132,15 +143,14 @@ public class AdminItemService {
         );
         List<BorrowerRequirementRequest> requirements = request.borrowerRequirements();
 
-        List<ItemUnit> deletedItemUnits = item.getDeletableUnits(currentItemUnits, unitChangeSet.deleteUnitLabels());
+        List<ItemUnit> deletedItemUnits = item.getDeletableUnits(
+                currentItemUnits,
+                unitChangeSet.deleteItemUnits()
+        );
         item.renameUnits(
                 unitChangeSet.renameCommands().stream().map(command -> command.itemUnit()).toList(),
                 unitChangeSet.renameCommands().stream().map(command -> command.label()).toList()
         );
-        if (!deletedItemUnits.isEmpty()) {
-            itemUnitRepository.deleteAll(deletedItemUnits);
-        }
-
         item.overwriteAdmin(
                 request.name(),
                 request.description(),
@@ -152,14 +162,34 @@ public class AdminItemService {
                 request.isActive()
         );
 
-        List<ItemUnit> createdItemUnits = itemUnitRepository.saveAll(item.createUnits(unitChangeSet.createLabels()));
+        List<ItemUnit> createdItemUnits = item.createUnits(unitChangeSet.createLabels());
+        List<ItemUnit> finalItemUnits = new ArrayList<>(currentItemUnits);
+        finalItemUnits.removeAll(deletedItemUnits);
+        finalItemUnits.addAll(createdItemUnits);
+        item.validateUniqueUnitLabels(finalItemUnits);
+        createdItemUnits = itemUnitRepository.saveAll(createdItemUnits);
 
         item.applyUnitChange(previousItemManagementType, previousTotalQuantity,
                 currentItemUnits, deletedItemUnits, createdItemUnits, request.totalQuantity());
 
+        List<ItemUnit> hardDeletedItemUnits = new ArrayList<>();
+        List<ItemUnit> softDeletedItemUnits = new ArrayList<>();
+        for (ItemUnit deletedItemUnit : deletedItemUnits) {
+            if (rentalRepository.existsByRentalItemUnits_ItemUnit_Id(deletedItemUnit.getId())) {
+                softDeletedItemUnits.add(deletedItemUnit);
+            } else {
+                hardDeletedItemUnits.add(deletedItemUnit);
+            }
+        }
+
+        softDeletedItemUnits.forEach(ItemUnit::delete);
+        if (!hardDeletedItemUnits.isEmpty()) {
+            itemUnitRepository.deleteAll(hardDeletedItemUnits);
+        }
+
         itemBorrowerFieldRepository.deleteByItem(item);
         List<ItemBorrowerField> borrowerFields = createBorrowerFields(item, requirements);
-        List<ItemUnit> itemUnits = itemUnitRepository.findAllByItemId(item.getId());
+        List<ItemUnit> itemUnits = findActiveItemUnits(item.getId());
 
         return AdminItemUpdateResponse.from(item, borrowerFields, itemUnits);
     }
@@ -169,11 +199,13 @@ public class AdminItemService {
     public AdminItemUnitMutationResponse updateUnitAvailability(Long organizationId, Long itemId,
                                                                 Long itemUnitId, AdminItemUnitAvailabilityUpdateRequest request) {
 
-        Item item = itemRepository.findByIdAndOrganization_Id(itemId, organizationId)
+        Item item = itemRepository.findByIdAndOrganizationIdForUpdate(itemId, organizationId)
                 .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM));
+        assertNotDeleted(item);
 
-        ItemUnit itemUnit = itemUnitRepository.findByIdAndItemIdAndItemOrganizationId(itemUnitId, itemId,
-                        organizationId)
+        ItemUnit itemUnit = itemUnitRepository
+                .findByIdAndItemIdAndItemOrganizationIdAndDeletedAtIsNull(
+                        itemUnitId, itemId, organizationId)
                 .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM_UNIT));
 
         boolean wasAvailable = itemUnit.getStatus() == ItemUnitStatus.AVAILABLE;
@@ -186,6 +218,46 @@ public class AdminItemService {
         }
 
         return AdminItemUnitMutationResponse.from(item, itemUnit);
+    }
+
+    @Transactional
+    public AdminItemActivationUpdateResponse updateActivation(Long organizationId, Long itemId,
+        AdminItemActivationUpdateRequest request) {
+        Item item = getNotDeletedItem(organizationId, itemId);
+        if (request.isActive()) {
+            item.activate();
+        } else {
+            item.deactivate();
+        }
+        return AdminItemActivationUpdateResponse.from(item);
+    }
+
+    @Transactional
+    public AdminItemDeleteResponse deleteItem(Long organizationId, Long itemId) {
+        Item item = getNotDeletedItem(organizationId, itemId);
+        if (rentalRepository.existsByRentalItems_Item_IdAndStatusIn(
+            itemId, List.of(RentalStatus.REQUESTED, RentalStatus.RENTED))) {
+            throw new ApplicationException(ErrorCode.ITEM_DELETE_WITH_ACTIVE_RENTAL);
+        }
+        item.delete();
+        return AdminItemDeleteResponse.from(item);
+    }
+
+    private Item getNotDeletedItem(Long organizationId, Long itemId) {
+        Item item = itemRepository.findByIdAndOrganizationIdForUpdate(itemId, organizationId)
+            .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ITEM));
+        assertNotDeleted(item);
+        return item;
+    }
+
+    private void assertNotDeleted(Item item) {
+        if (item.isDeleted()) {
+            throw new ApplicationException(ErrorCode.NOT_FOUND_ITEM);
+        }
+    }
+
+    private List<ItemUnit> findActiveItemUnits(Long itemId) {
+        return itemUnitRepository.findAllByItemIdAndDeletedAtIsNull(itemId);
     }
 
     private List<ItemBorrowerField> createBorrowerFields(
@@ -205,6 +277,10 @@ public class AdminItemService {
                     req.required(),
                     i + 1
             ));
+        }
+
+        if (fields.size() > ItemBorrowerField.MAX_COUNT) {
+            throw new ApplicationException(ErrorCode.TOO_MANY_ITEM_BORROWER_FIELD);
         }
         return itemBorrowerFieldRepository.saveAll(fields);
     }

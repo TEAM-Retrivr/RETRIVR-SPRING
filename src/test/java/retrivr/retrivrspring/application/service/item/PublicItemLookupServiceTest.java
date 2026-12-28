@@ -8,15 +8,20 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import retrivr.retrivrspring.application.port.image.ImageStoragePort;
 import retrivr.retrivrspring.application.service.open.PublicItemLookupService;
 import retrivr.retrivrspring.domain.entity.item.Item;
 import retrivr.retrivrspring.domain.entity.item.ItemBorrowerField;
 import retrivr.retrivrspring.domain.entity.item.ItemUnit;
 import retrivr.retrivrspring.domain.entity.item.enumerate.ItemManagementType;
 import retrivr.retrivrspring.domain.entity.item.enumerate.ItemUnitStatus;
+import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipLevel;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.repository.item.ItemRepository;
 import retrivr.retrivrspring.domain.repository.item.ItemUnitRepository;
+import retrivr.retrivrspring.domain.repository.membership.pass.MembershipPassRepository;
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.DomainException;
@@ -39,6 +44,8 @@ class PublicItemLookupServiceTest {
   @Mock private ItemRepository itemRepository;
   @Mock private ItemUnitRepository itemUnitRepository;
   @Mock private OrganizationRepository organizationRepository;
+  @Mock private MembershipPassRepository membershipPassRepository;
+  @Mock private ImageStoragePort imageStoragePort;
 
   @InjectMocks
   private PublicItemLookupService publicItemLookupService;
@@ -75,6 +82,7 @@ class PublicItemLookupServiceTest {
     Organization org = mock(Organization.class);
     when(org.getId()).thenReturn(id);
     when(org.getName()).thenReturn(name);
+    when(org.getDescription()).thenReturn("학생회관 2층");
     return org;
   }
 
@@ -108,10 +116,32 @@ class PublicItemLookupServiceTest {
         .thenReturn(fetched);
 
     PublicItemListPageResponse res = publicItemLookupService.publicOrganizationItemListLookup(orgId, null, 2);
+    assertThat(res.description()).isEqualTo("학생회관 2층");
 
     assertThat(res.items()).hasSize(2);
     assertThat(res.nextCursor()).isEqualTo(99L);
     assertThat(res.organizationId()).isEqualTo(orgId);
+    assertThat(res.profileImageUrl()).isNull();
+    verifyNoInteractions(imageStoragePort);
+  }
+
+  @Test
+  @DisplayName("IL-03: 단체 프로필 이미지가 있으면 presigned URL을 반환한다")
+  void listLookup_withProfileImage_returnsPresignedUrl() {
+    long orgId = 1L;
+    Organization mockOrg = mockOrganization(orgId, "조직1");
+    when(mockOrg.getProfileImageKey()).thenReturn("organizations/1/profile.png");
+    when(organizationRepository.findById(orgId)).thenReturn(Optional.of(mockOrg));
+    when(itemRepository.findPageByOrganizationWithCursor(eq(orgId), isNull(), eq(3)))
+        .thenReturn(List.of());
+    when(imageStoragePort.createPresignedDownloadUrl("organizations/1/profile.png"))
+        .thenReturn("https://s3.retrivr/profile-image");
+
+    PublicItemListPageResponse res =
+        publicItemLookupService.publicOrganizationItemListLookup(orgId, null, 2);
+
+    assertThat(res.profileImageUrl()).isEqualTo("https://s3.retrivr/profile-image");
+    verify(imageStoragePort).createPresignedDownloadUrl("organizations/1/profile.png");
   }
 
   @Test
@@ -144,7 +174,7 @@ class PublicItemLookupServiceTest {
     Organization org = mockOrganization(1, "조직1");
     when(item.getOrganization()).thenReturn(org);
     when(itemRepository.findFetchItemBorrowerFieldsById(itemId)).thenReturn(Optional.of(item));
-    when(itemUnitRepository.findAllByItemId(itemId)).thenReturn(units);
+    when(itemUnitRepository.findAllByItemIdAndDeletedAtIsNull(itemId)).thenReturn(units);
 
     PublicItemDetailResponse res = publicItemLookupService.publicOrganizationItemLookup(itemId);
 
@@ -153,6 +183,29 @@ class PublicItemLookupServiceTest {
     assertThat(res.borrowerRequirements()).hasSize(2);
     assertThat(res.borrowerRequirements().get(0).label()).isEqualTo("학번");
     assertThat(res.borrowerRequirements().get(0).required()).isTrue();
+    assertThat(res.level()).isEqualTo(MembershipLevel.FREE);
+  }
+
+  @Test
+  @DisplayName("IL-10: 활성 멤버십 이용권이 있으면 PREMIUM을 반환한다")
+  void detailLookup_withActiveMembership_returnsPremium() {
+    long itemId = 10L;
+    Organization organization = mockOrganization(1L, "조직1");
+    Item item = mock(Item.class);
+    MembershipPass membershipPass = mock(MembershipPass.class);
+    when(membershipPass.getLevel()).thenReturn(MembershipLevel.PREMIUM);
+    when(item.getOrganization()).thenReturn(organization);
+    when(item.getItemBorrowerFields()).thenReturn(List.of());
+    when(item.getItemManagementType()).thenReturn(ItemManagementType.NON_UNIT);
+    when(itemRepository.findFetchItemBorrowerFieldsById(itemId)).thenReturn(Optional.of(item));
+    when(membershipPassRepository.findFirstByOrganizationAndStatusOrderBySequenceDesc(
+        organization, MembershipPassStatus.ACTIVE))
+        .thenReturn(Optional.of(membershipPass));
+
+    PublicItemDetailResponse response =
+        publicItemLookupService.publicOrganizationItemLookup(itemId);
+
+    assertThat(response.level()).isEqualTo(MembershipLevel.PREMIUM);
   }
 
   @Test
@@ -186,6 +239,6 @@ class PublicItemLookupServiceTest {
         .extracting("errorCode")
         .isEqualTo(ErrorCode.NOT_FOUND_ORGANIZATION);
 
-    verify(itemUnitRepository, never()).findAllByItemId(anyLong());
+    verify(itemUnitRepository, never()).findAllByItemIdAndDeletedAtIsNull(anyLong());
   }
 }

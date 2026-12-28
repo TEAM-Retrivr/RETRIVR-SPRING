@@ -12,7 +12,7 @@ import retrivr.retrivrspring.global.error.ErrorCode;
 @NoArgsConstructor
 public class PhoneNumber {
 
-  @Column(nullable = false)
+  @Column
   private String phone;
 
   public PhoneNumber(String phone) {
@@ -32,5 +32,13 @@ public class PhoneNumber {
 
   public boolean isValid() {
     return this.phone != null && this.phone.matches("^010\\d{8}$");
+  }
+
+  public String formatted() {
+    return phone.substring(0, 3)
+        + "-"
+        + phone.substring(3, 7)
+        + "-"
+        + phone.substring(7);
   }
 }
