@@ -1,29 +1,22 @@
 package retrivr.retrivrspring.application.service.admin.membership.subscription;
 
 import java.time.LocalDateTime;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassExpirationService;
 import retrivr.retrivrspring.application.service.admin.membership.pay.immediate.ImmediatePaymentPreparation;
-import retrivr.retrivrspring.application.service.admin.membership.pay.immediate.ImmediatePaymentTransactionService;
 import retrivr.retrivrspring.application.service.admin.membership.pay.portone.PortOnePaymentService;
 import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleCancellationService;
 import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
-import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
-import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionPlan;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.repository.membership.pass.MembershipPassRepository;
-import retrivr.retrivrspring.domain.repository.membership.payment.PaymentMethodRepository;
-import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
 import retrivr.retrivrspring.domain.repository.membership.subscription.SubscriptionRepository;
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
@@ -44,13 +37,10 @@ public class SubscriptionService {
   private final OrganizationRepository organizationRepository;
   private final SubscriptionRepository subscriptionRepository;
   private final MembershipPassRepository membershipPassRepository;
-  private final MembershipPassExpirationService membershipPassExpirationService;
   private final PortOnePaymentService paymentService;
-  private final ImmediatePaymentTransactionService immediatePaymentTransactionService;
   private final BillingScheduleRequestService billingScheduleRequestService;
-  private final SubscriptionStartPreparationService startPreparationService;
+  private final SubscriptionStartTransactionService startTransactionService;
   private final SubscriptionStartCompletionService startCompletionService;
-  private final ScheduledSubscriptionStartService scheduledStartService;
   private final SubscriptionCancellationTransactionService cancellationTransactionService;
   private final BillingScheduleCancellationService billingScheduleCancellationService;
   private final SubscriptionPlanChangeTransactionService planChangeTransactionService;
@@ -95,59 +85,66 @@ public class SubscriptionService {
     return SubscriptionPaymentPreviewResponse.immediate(requestedPlan, now);
   }
 
-  @Transactional
+  // NOT_SUPPORTED 를 통해 트랜잭션을 열지 않는다.
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public SubscriptionStartResponse startSubscription(
       Long loginOrganizationId,
       SubscriptionStartRequest request
   ) {
     LocalDateTime now = LocalDateTime.now();
-    if (request.plan() == null) {
-      throw new ApplicationException(ErrorCode.INVALID_SUBSCRIPTION_PLAN);
+    // 구독 준비
+    SubscriptionStartResult startResult = prepareSubscriptionStart(loginOrganizationId, request, now);
+
+    // 결제 예약 (이미 유효한 멤버십이 존재)
+    if (startResult.isDeferredStart()) {
+      return startWithDeferredPayment(startResult.deferredStartResponse());
     }
 
-    Organization organization = organizationRepository.findById(loginOrganizationId)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
+    // 즉시 결제
+    Payment payment = chargeImmediatePayment(loginOrganizationId, startResult, now);
 
-    MembershipPass lastRegisteredPass = membershipPassRepository
-        .findFirstByOrganizationAndStatusOrderBySequenceDesc(
-            organization,
-            MembershipPassStatus.REGISTERED
-        )
-        .orElse(
-            membershipPassRepository.findFirstByOrganizationAndStatusOrderBySequenceAsc(
-                    organization,
-                    MembershipPassStatus.ACTIVE
-                )
-                .orElse(null)
-        );
+    // 결제 확정
+    return completeSubscriptionStart(loginOrganizationId, startResult.subscriptionId(), payment);
+  }
 
-    if (lastRegisteredPass != null) {
-      if (lastRegisteredPass.isOverDue(now)) {
-        membershipPassExpirationService.processExpiredPass(loginOrganizationId, now);
-      } else {
-        SubscriptionStartResponse response = scheduledStartService.start(
-            loginOrganizationId,
-            lastRegisteredPass.getId(),
-            request,
-            now
-        );
-        requestNextBillingSafely(response);
-        return response;
-      }
-    }
-
-    SubscriptionStartPreparation preparation = startPreparationService.prepare(
-        loginOrganizationId,
+  // 구독 준비: 결제 분기와 DB 준비를 완료한다.
+  private SubscriptionStartResult prepareSubscriptionStart(
+      Long organizationId,
+      SubscriptionStartRequest request,
+      LocalDateTime now
+  ) {
+    // 별도의 bean 호출이므로 prepareStart()의 트랜잭션은 반환 전에 커밋된다.
+    return startTransactionService.prepareStart(
+        organizationId,
         request.paymentMethodId(),
         request.plan(),
         now
     );
+  }
 
-    ImmediatePaymentPreparation paymentPreparation =
-        immediatePaymentTransactionService.prepare(preparation.subscriptionId());
+  // 결제 연기: 기존 이용권을 유지하고 이용권 종료일의 첫 결제를 예약한다.
+  private SubscriptionStartResponse startWithDeferredPayment(
+      SubscriptionStartResponse response
+  ) {
+    requestBillingScheduleSafely(response.subscriptionId());
+    // 예약 요청은 결과 미확정 상태로 끝날 수도 있으므로 예약 성공으로 기록하지 않는다.
+    return response;
+  }
+
+  // 즉시 결제: 실제 청구와 결과 검증을 수행하며 성공한 결제만 반환한다.
+  private Payment chargeImmediatePayment(
+      Long organizationId,
+      SubscriptionStartResult startResult,
+      LocalDateTime now
+  ) {
+    // prepareStart()의 트랜잭션이 커밋되어 START_PENDING 구독과 PENDING 결제가 조회 가능한 상태다.
+    ImmediatePaymentPreparation paymentPreparation = startResult.immediatePaymentPreparation();
+
+    // PortOne에 청구한 뒤 동일 결제 ID의 결과를 조회해 성공/실패/미확정을 판정한다.
     Payment payment = paymentService.charge(paymentPreparation, now);
 
     if (payment.isUnknown()) {
+      // 타임아웃 등으로 실제 청구 여부를 확정할 수 없다. 결제 실패로 간주하지 않는다.
       throw new ApplicationException(ErrorCode.PAYMENT_CONFIRMATION_PENDING);
     }
     if (!payment.isSuccess()) {
@@ -155,10 +152,25 @@ public class SubscriptionService {
       throw new ApplicationException(ErrorCode.PAYMENT_FAILED);
     }
 
+    return payment;
+  }
+
+  // 결제 후 완료: 구독 활성화/이용권 생성을 마친 뒤 다음 정기결제를 요청한다.
+  private SubscriptionStartResponse completeSubscriptionStart(
+      Long organizationId,
+      String subscriptionId,
+      Payment payment
+  ) {
     SubscriptionStartResponse response;
     try {
+      // 구독을 ACTIVE로 전환하고 결제에 연결된 이용권을 생성한 뒤 다음 결제일을 설정한다.
+      // 동일 결제로 이미 생성한 이용권이 있으면 기존 이용권을 반환한다.
       response = startCompletionService.completeImmediatePayment(payment.getId());
     } catch (RuntimeException exception) {
+      log.error("결제 성공 후 구독 활성화 실패. organizationId={}, subscriptionId={}, paymentId={}",
+          organizationId, subscriptionId, payment.getId(), exception);
+      // 활성화 트랜잭션은 롤백된 상태다. 별도 트랜잭션으로 보상 필요 상태를 커밋한다.
+      // 이 단계는 실제 환불 호출이 아니다.
       startCompletionService.requireCompensation(payment.getId(), exception.getMessage());
       throw new ApplicationException(
           ErrorCode.SUBSCRIPTION_ACTIVATION_FAILED,
@@ -166,12 +178,11 @@ public class SubscriptionService {
       );
     }
 
-    requestNextBillingSafely(response);
-    return response;
-  }
-
-  private void requestNextBillingSafely(SubscriptionStartResponse response) {
+    // 첫 결제 이후 이용권 종료일의 정기결제를 요청한다. 예외는 아래 보조 메서드에서 기록한다.
     requestBillingScheduleSafely(response.subscriptionId());
+    log.info("즉시 결제를 통한 구독 시작 처리 반환. organizationId={}, subscriptionId={}, membershipPassId={}, nextBillingAt={}",
+        organizationId, response.subscriptionId(), response.membershipPassId(), response.nextBillingAt());
+    return response;
   }
 
   private void requestBillingScheduleSafely(String subscriptionId) {

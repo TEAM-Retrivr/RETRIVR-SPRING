@@ -15,8 +15,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.PaymentMethodService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.PortOnePaymentService;
 import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionService;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
@@ -41,8 +39,6 @@ class SubscriptionPaymentPreviewServiceTest {
   @Mock private PaymentMethodRepository paymentMethodRepository;
   @Mock private PaymentRepository paymentRepository;
   @Mock private MembershipPassService membershipPassService;
-  @Mock private PortOnePaymentService paymentService;
-  @Mock private PaymentMethodService paymentMethodService;
 
   @InjectMocks private SubscriptionService subscriptionService;
 

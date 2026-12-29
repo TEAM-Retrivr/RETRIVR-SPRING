@@ -3,16 +3,15 @@ package retrivr.retrivrspring.application.service.admin.membership.subscription;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import retrivr.retrivrspring.application.service.admin.membership.pay.method.PaymentMethodService;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
 import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
-import retrivr.retrivrspring.domain.repository.membership.pass.MembershipPassRepository;
 import retrivr.retrivrspring.domain.repository.membership.payment.PaymentMethodRepository;
 import retrivr.retrivrspring.domain.repository.membership.subscription.SubscriptionRepository;
-import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
 import retrivr.retrivrspring.presentation.admin.membership.subscription.req.SubscriptionStartRequest;
@@ -22,24 +21,18 @@ import retrivr.retrivrspring.presentation.admin.membership.subscription.res.Subs
 @RequiredArgsConstructor
 public class ScheduledSubscriptionStartService {
 
-  private final OrganizationRepository organizationRepository;
   private final SubscriptionRepository subscriptionRepository;
-  private final MembershipPassRepository membershipPassRepository;
   private final PaymentMethodRepository paymentMethodRepository;
   private final PaymentMethodService paymentMethodService;
 
-  @Transactional
+  // 호출자가 조직 잠금 아래 선택한 최신 이용권으로, 같은 트랜잭션 안에서만 구독을 시작한다.
+  @Transactional(propagation = Propagation.MANDATORY)
   public SubscriptionStartResponse start(
-      Long organizationId,
-      String membershipPassId,
+      Organization organization,
+      MembershipPass membershipPass,
       SubscriptionStartRequest request,
       LocalDateTime now
   ) {
-    Organization organization = organizationRepository.findByIdForUpdate(organizationId)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
-
-    MembershipPass membershipPass = membershipPassRepository.findById(membershipPassId)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ACTIVE_PASS));
     membershipPass.validateOwner(organization);
     
     LocalDateTime nextBillingAt = membershipPass.getEndAt();
@@ -72,7 +65,7 @@ public class ScheduledSubscriptionStartService {
     }
     
     // 기본 결제수단을 구독시 결제수단으로 변경
-    paymentMethodService.changeDefaultPaymentMethod(organizationId, paymentMethod.getId());
+    paymentMethodService.changeDefaultPaymentMethod(organization.getId(), paymentMethod.getId());
     // 다음 결제일 저장
     subscription.scheduleNextBillingAt(nextBillingAt);
 
