@@ -1,10 +1,5 @@
 package retrivr.retrivrspring.application.service.admin.membership.pay;
 
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -14,7 +9,6 @@ import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentProvider;
-import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionPlan;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
@@ -22,15 +16,13 @@ import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
 import retrivr.retrivrspring.infrastructure.payment.portone.PortOneClient;
 import retrivr.retrivrspring.infrastructure.payment.portone.PortOneException;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentRequest;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentResponse;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCancelScheduledPaymentRequest;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCancelScheduledPaymentResponse;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCustomerRequest;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOnePaymentAmountRequest;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOnePaymentResponse;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneScheduleBillingPaymentRequest;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneScheduleBillingPaymentResponse;
+import retrivr.retrivrspring.infrastructure.payment.portone.data.*;
+
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -50,7 +42,7 @@ public class PortOnePaymentService {
       SubscriptionPlan plan,
       LocalDateTime now
   ) {
-    String paymentId = createPaymentId(subscription, "instant");
+    String paymentId = createPaymentId(subscription, "i");
     PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
     try {
       PortOneBillingKeyPaymentResponse response = portOneClient.chargeBillingKey(
@@ -131,7 +123,7 @@ public class PortOnePaymentService {
       LocalDateTime timeToPay
   ) {
     PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
-    String paymentId = createPaymentId(subscription, "schedule");
+    String paymentId = createPaymentId(subscription, "s");
     PortOneScheduleBillingPaymentRequest request = new PortOneScheduleBillingPaymentRequest(
         paymentId,
         null,
@@ -197,7 +189,7 @@ public class PortOnePaymentService {
   }
 
   private String createPaymentId(Subscription subscription, String reason) {
-    return "sub_" + reason + "_" + UUID.randomUUID();
+    return reason + "_" + UUID.randomUUID();
   }
 
   private String orderName(SubscriptionPlan plan) {
