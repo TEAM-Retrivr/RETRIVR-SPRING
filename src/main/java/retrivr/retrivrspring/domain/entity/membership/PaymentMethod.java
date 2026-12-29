@@ -70,6 +70,7 @@ public class PaymentMethod extends BaseTimeEntity {
       PaymentProvider provider,
       String billingKey,
       boolean isDefault,
+      String phoneNumber,
       LocalDateTime now
   ) {
     validateProvider(provider);
@@ -78,6 +79,7 @@ public class PaymentMethod extends BaseTimeEntity {
         .organization(organization)
         .provider(provider)
         .billingKey(billingKey)
+        .billingPhoneNumber(resolveBillingPhoneNumber(provider, phoneNumber))
         .status(PaymentMethodStatus.ACTIVE)
         .isDefault(isDefault)
         .registeredAt(now)
@@ -137,18 +139,17 @@ public class PaymentMethod extends BaseTimeEntity {
     return billingPhoneNumber;
   }
 
-  public void applyBillingPhoneNumber(String phoneNumber) {
+  private static String resolveBillingPhoneNumber(PaymentProvider provider, String phoneNumber) {
     if (provider != PaymentProvider.KGINICIS) {
-      return;
+      return null;
     }
-    if (phoneNumber == null) {
-      getPhoneNumberForBilling();
-      return;
+    if (phoneNumber == null || phoneNumber.isBlank()) {
+      throw new DomainException(ErrorCode.PAYMENT_PHONE_NUMBER_REQUIRED);
     }
     if (!phoneNumber.matches("0[0-9]{2}(?:[0-9]{7,8}|-[0-9]{3,4}-[0-9]{4})")) {
       throw new DomainException(ErrorCode.INVALID_PHONE_NUMBER_EXCEPTION);
     }
-    this.billingPhoneNumber = phoneNumber.replace("-", "");
+    return phoneNumber.replace("-", "");
   }
 
   private static void validateProvider(PaymentProvider provider) {
