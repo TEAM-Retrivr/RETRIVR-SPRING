@@ -6,6 +6,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentScheduleCancellationPreparation;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentSchedulePreparation;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
@@ -16,11 +18,10 @@ import retrivr.retrivrspring.domain.repository.membership.subscription.Subscript
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
-import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCustomerRequest;
 
 @Service
 @RequiredArgsConstructor
-public class BillingScheduleTransactionService {
+public class PaymentScheduleTransactionService {
 
   private static final List<PaymentStatus> REUSABLE_STATUSES = List.of(
       PaymentStatus.SCHEDULE_PENDING,
@@ -33,7 +34,7 @@ public class BillingScheduleTransactionService {
   private final OrganizationRepository organizationRepository;
 
   @Transactional
-  public BillingSchedulePreparation prepare(String subscriptionId) {
+  public PaymentSchedulePreparation prepareRequest(String subscriptionId) {
     Subscription subscription = subscriptionRepository.findById(subscriptionId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
     Organization organization = organizationRepository.findByIdForUpdate(
@@ -48,7 +49,7 @@ public class BillingScheduleTransactionService {
         .orElse(null);
 
     if (existing != null) {
-      return toPreparation(subscription, existing, existing.isScheduled());
+      return PaymentSchedulePreparation.from(subscription, existing, existing.isScheduled());
     }
 
     LocalDateTime currentBillingAt = subscription.getNextBillingAt();
@@ -59,7 +60,7 @@ public class BillingScheduleTransactionService {
     PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
     Payment payment = paymentRepository.saveAndFlush(
         Payment.pendingSchedule(
-            "sub_schedule_" + UUID.randomUUID(),
+            "s_" + UUID.randomUUID(),
             subscription.getPlan(),
             subscription.getOrganization(),
             (long) subscription.getPlan().getPrice(),
@@ -67,20 +68,11 @@ public class BillingScheduleTransactionService {
             currentBillingAt
         )
     );
-    return toPreparation(subscription, payment, false);
-  }
-
-  @Transactional(readOnly = true)
-  public BillingSchedulePreparation prepareRetry(String paymentId) {
-    Payment payment = paymentRepository.findById(paymentId)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
-    Subscription subscription = subscriptionRepository.findByOrganization(payment.getOrganization())
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
-    return toPreparation(subscription, payment, payment.isScheduled());
+    return PaymentSchedulePreparation.from(subscription, payment, false);
   }
 
   @Transactional
-  public void complete(String paymentId, String scheduleId, LocalDateTime billingAt) {
+  public void completeRequest(String paymentId, String scheduleId, LocalDateTime billingAt) {
     Payment payment = paymentRepository.findWithLockById(paymentId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
     if (payment.isScheduled()) {
@@ -94,7 +86,7 @@ public class BillingScheduleTransactionService {
   }
 
   @Transactional
-  public void markUnknown(String paymentId, String reason) {
+  public void markRequestUnknown(String paymentId, String reason) {
     Payment payment = paymentRepository.findWithLockById(paymentId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
     if (payment.isScheduled()) {
@@ -103,28 +95,64 @@ public class BillingScheduleTransactionService {
     payment.markScheduleUnknown(reason, LocalDateTime.now());
   }
 
-  private BillingSchedulePreparation toPreparation(
-      Subscription subscription,
-      Payment payment,
-      boolean alreadyScheduled
+  @Transactional
+  public boolean completeCancellation(String paymentId, LocalDateTime canceledAt) {
+    Payment payment = getPaymentWithLock(paymentId);
+    if (payment.isScheduleCanceled()) {
+      return true;
+    }
+    if (!isCancellationInProgress(payment)) {
+      return false;
+    }
+    payment.completeScheduleCancellation(canceledAt);
+    return true;
+  }
+
+  @Transactional
+  public void markCancellationUnknown(String paymentId, String reason) {
+    Payment payment = getPaymentWithLock(paymentId);
+    if (!isCancellationInProgress(payment)) {
+      return;
+    }
+    payment.markScheduleCancellationUnknown(reason, LocalDateTime.now());
+  }
+
+  @Transactional
+  public void requireCancellationCompensation(
+      String paymentId,
+      String providerPaymentKey,
+      LocalDateTime paidAt
   ) {
-    PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
-    Organization organization = subscription.getOrganization();
-    return new BillingSchedulePreparation(
-        payment.getId(),
-        subscription.getId(),
-        paymentMethod.getBillingKeyOrThrow(),
-        paymentMethod.getProvider(),
-        payment.getPlan(),
-        payment.getAmount(),
-        payment.getScheduledAt(),
-        PortOneCustomerRequest.of(
-            String.valueOf(organization.getId()),
-            organization.getName(),
-            organization.getEmail(),
-            null
-        ),
-        alreadyScheduled
+    Payment payment = getPaymentWithLock(paymentId);
+    if (!isCancellationInProgress(payment)) {
+      return;
+    }
+    payment.requireCompensationForScheduledPayment(
+        payment.getProvider(), providerPaymentKey, paidAt, LocalDateTime.now()
     );
   }
+
+  @Transactional
+  public void completeCancellationPaymentFailure(
+      String paymentId,
+      String failureCode,
+      String failureReason,
+      LocalDateTime failedAt
+  ) {
+    Payment payment = getPaymentWithLock(paymentId);
+    if (!isCancellationInProgress(payment)) {
+      return;
+    }
+    payment.scheduledPaymentFail(payment.getProvider(), failureCode, failureReason, failedAt);
+  }
+
+  private Payment getPaymentWithLock(String paymentId) {
+    return paymentRepository.findWithLockById(paymentId)
+        .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
+  }
+
+  private boolean isCancellationInProgress(Payment payment) {
+    return payment.isScheduleCancelPending() || payment.isScheduleCancelUnknown();
+  }
+
 }

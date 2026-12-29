@@ -7,8 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
-import retrivr.retrivrspring.domain.entity.membership.Subscription;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.recovery.PaymentScheduleRecoveryService;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionStatus;
 import retrivr.retrivrspring.domain.repository.membership.subscription.SubscriptionRepository;
@@ -16,7 +15,7 @@ import retrivr.retrivrspring.domain.repository.membership.subscription.Subscript
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class MissingBillingScheduleScheduler {
+public class MissingPaymentScheduleScheduler {
 
   private static final List<PaymentStatus> BILLING_WORKFLOW_STATUSES = List.of(
       PaymentStatus.SCHEDULE_PENDING,
@@ -31,14 +30,14 @@ public class MissingBillingScheduleScheduler {
   );
 
   private final SubscriptionRepository subscriptionRepository;
-  private final BillingScheduleRequestService requestService;
+  private final PaymentScheduleRecoveryService recoveryService;
 
   @Value("${scheduler.missing-billing-schedule.batch-size:50}")
   private int batchSize;
 
   @Scheduled(fixedDelayString = "${scheduler.missing-billing-schedule.delay:60000}")
   public void recoverMissingSchedules() {
-    List<String> subscriptionIds = subscriptionRepository.findIdsMissingBillingSchedule(
+    List<String> subscriptionIds = subscriptionRepository.findIdsMissingPaymentSchedule(
         SubscriptionStatus.ACTIVE,
         BILLING_WORKFLOW_STATUSES,
         PageRequest.of(0, batchSize)
@@ -46,10 +45,7 @@ public class MissingBillingScheduleScheduler {
 
     for (String subscriptionId : subscriptionIds) {
       try {
-        Subscription subscription = subscriptionRepository.findById(subscriptionId).orElse(null);
-        if (subscription != null && subscription.getNextBillingAt() != null) {
-          requestService.request(subscriptionId);
-        }
+        recoveryService.recoverMissingSchedule(subscriptionId);
       } catch (RuntimeException exception) {
         log.error("누락된 결제 예약 복구 실패. subscriptionId={}", subscriptionId, exception);
       }

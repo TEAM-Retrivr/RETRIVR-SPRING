@@ -1,11 +1,11 @@
-package retrivr.retrivrspring.application.service.admin.membership.subscription;
+package retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res;
 
 import java.time.LocalDateTime;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionStatus;
 
-public record BillingScheduleCancellationPreparation(
+public record PaymentScheduleCancellationPreparation(
     String paymentId,
     String scheduleId,
     Long amount,
@@ -16,14 +16,14 @@ public record BillingScheduleCancellationPreparation(
     LocalDateTime currentPassExpireAt
 ) {
 
-  public static BillingScheduleCancellationPreparation notRequired(
+  public static PaymentScheduleCancellationPreparation notRequired(
       String paymentId,
       String subscriptionId,
       SubscriptionStatus subscriptionStatus,
       LocalDateTime canceledAt,
       LocalDateTime currentPassExpireAt
   ) {
-    return new BillingScheduleCancellationPreparation(
+    return new PaymentScheduleCancellationPreparation(
         paymentId,
         null,
         null,
@@ -35,12 +35,12 @@ public record BillingScheduleCancellationPreparation(
     );
   }
 
-  public static BillingScheduleCancellationPreparation cancellationRequired(
+  public static PaymentScheduleCancellationPreparation cancellationRequired(
       Subscription subscription,
       Payment payment,
       LocalDateTime currentPassExpireAt
   ) {
-    return new BillingScheduleCancellationPreparation(
+    return new PaymentScheduleCancellationPreparation(
         payment.getId(),
         payment.getPortOneScheduleId(),
         payment.getAmount(),

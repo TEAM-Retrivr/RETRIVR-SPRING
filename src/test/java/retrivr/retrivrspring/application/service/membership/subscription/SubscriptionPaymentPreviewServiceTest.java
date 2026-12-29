@@ -15,9 +15,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.PaymentMethodService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.PortOnePaymentService;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionService;
+import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionTransactionService;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
@@ -41,10 +39,8 @@ class SubscriptionPaymentPreviewServiceTest {
   @Mock private PaymentMethodRepository paymentMethodRepository;
   @Mock private PaymentRepository paymentRepository;
   @Mock private MembershipPassService membershipPassService;
-  @Mock private PortOnePaymentService paymentService;
-  @Mock private PaymentMethodService paymentMethodService;
 
-  @InjectMocks private SubscriptionService subscriptionService;
+  @InjectMocks private SubscriptionTransactionService transactionService;
 
   @Test
   void freePlan_returnsImmediatePaymentAndNextBilling() {
@@ -57,7 +53,7 @@ class SubscriptionPaymentPreviewServiceTest {
         organization, MembershipPassStatus.ACTIVE)).thenReturn(Optional.empty());
 
     SubscriptionPaymentPreviewResponse response =
-        subscriptionService.getSubscriptionPaymentPreview(1L, SubscriptionPlan.MONTHLY);
+        transactionService.getPaymentPreview(1L, SubscriptionPlan.MONTHLY, LocalDateTime.now());
 
     assertThat(response.scenario())
         .isEqualTo(SubscriptionPaymentPreviewResponse.Scenario.IMMEDIATE_PURCHASE);
@@ -84,7 +80,7 @@ class SubscriptionPaymentPreviewServiceTest {
     when(couponPass.getEndAt()).thenReturn(passEndAt);
 
     SubscriptionPaymentPreviewResponse response =
-        subscriptionService.getSubscriptionPaymentPreview(1L, SubscriptionPlan.YEARLY);
+        transactionService.getPaymentPreview(1L, SubscriptionPlan.YEARLY, LocalDateTime.now());
 
     assertThat(response.scenario())
         .isEqualTo(SubscriptionPaymentPreviewResponse.Scenario.DEFERRED_START);
@@ -105,7 +101,7 @@ class SubscriptionPaymentPreviewServiceTest {
     when(subscription.isActive()).thenReturn(true);
 
     assertThatThrownBy(
-        () -> subscriptionService.getSubscriptionPaymentPreview(1L, SubscriptionPlan.YEARLY)
+        () -> transactionService.getPaymentPreview(1L, SubscriptionPlan.YEARLY, LocalDateTime.now())
     )
         .isInstanceOf(ApplicationException.class)
         .extracting(exception -> ((ApplicationException) exception).getErrorCode())

@@ -7,11 +7,11 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import retrivr.retrivrspring.application.event.BillingScheduleRequestedEvent;
+import retrivr.retrivrspring.application.event.PaymentScheduleRequestedEvent;
 import retrivr.retrivrspring.application.event.ScheduledPaymentFailEvent;
 import retrivr.retrivrspring.application.event.ScheduledPaymentReconcileRequestedEvent;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassExpirationService;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionService;
+import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionPaymentResultService;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
@@ -25,7 +25,7 @@ public class PortOneWebhookService {
   private final PaymentRepository paymentRepository;
   private final PortOnePaymentService paymentService;
   private final MembershipPassExpirationService membershipPassExpirationService;
-  private final SubscriptionService subscriptionService;
+  private final SubscriptionPaymentResultService subscriptionPaymentResultService;
   private final ApplicationEventPublisher eventPublisher;
 
   @EventListener
@@ -99,7 +99,7 @@ public class PortOneWebhookService {
     );
 
     eventPublisher.publishEvent(
-        new BillingScheduleRequestedEvent(
+        new PaymentScheduleRequestedEvent(
             subscription.getId(),
             subscription.getNextBillingAt()
         )
@@ -142,6 +142,6 @@ public class PortOneWebhookService {
 
     membershipPassExpirationService.processExpiredPass(payment.getOrganization().getId(), now);
 
-    subscriptionService.cancelSubscriptionWhenPaymentFail(payment.getOrganization(), now);
+    subscriptionPaymentResultService.cancelAfterPaymentFailure(payment.getOrganization(), now);
   }
 }

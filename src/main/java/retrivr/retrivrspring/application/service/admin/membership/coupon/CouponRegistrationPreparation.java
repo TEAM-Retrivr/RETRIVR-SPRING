@@ -1,7 +1,7 @@
 package retrivr.retrivrspring.application.service.admin.membership.coupon;
 
 import java.time.LocalDateTime;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.BillingScheduleCancellationPreparation;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentScheduleCancellationPreparation;
 
 public record CouponRegistrationPreparation(
     Long organizationId,
@@ -10,10 +10,10 @@ public record CouponRegistrationPreparation(
     String membershipPassId,
     String subscriptionId,
     LocalDateTime nextBillingAt,
-    BillingScheduleCancellationPreparation cancellation
+    PaymentScheduleCancellationPreparation cancellation
 ) {
 
-  public boolean billingScheduleChangeRequired() {
+  public boolean paymentScheduleChangeRequired() {
     return subscriptionId != null && nextBillingAt != null;
   }
 }

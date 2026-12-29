@@ -33,7 +33,7 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Stri
         )
       order by s.nextBillingAt asc
       """)
-  List<String> findIdsMissingBillingSchedule(
+  List<String> findIdsMissingPaymentSchedule(
       @Param("subscriptionStatus") SubscriptionStatus subscriptionStatus,
       @Param("paymentStatuses") List<PaymentStatus> paymentStatuses,
       Pageable pageable

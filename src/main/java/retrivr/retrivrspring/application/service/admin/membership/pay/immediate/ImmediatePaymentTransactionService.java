@@ -4,7 +4,9 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import retrivr.retrivrspring.application.service.admin.membership.pay.immediate.res.ImmediatePaymentPreparation;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
@@ -28,7 +30,7 @@ public class ImmediatePaymentTransactionService {
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
     PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
     Organization organization = subscription.getOrganization();
-    String paymentId = "sub_instant_" + UUID.randomUUID();
+    String paymentId = "i_" + UUID.randomUUID();
 
     paymentRepository.saveAndFlush(
         Payment.pending(
@@ -46,33 +48,6 @@ public class ImmediatePaymentTransactionService {
         paymentMethod.getProvider(),
         subscription.getPlan(),
         subscription.getPlan().getPrice(),
-        PortOneCustomerRequest.of(
-            String.valueOf(organization.getId()),
-            organization.getName(),
-            organization.getEmail(),
-            null
-        )
-    );
-  }
-
-  @Transactional(readOnly = true)
-  public ImmediatePaymentPreparation prepareRetry(String paymentId) {
-    Payment payment = paymentRepository.findById(paymentId)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
-    if (!payment.isPending()) {
-      throw new ApplicationException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
-    }
-
-    Subscription subscription = subscriptionRepository.findByOrganization(payment.getOrganization())
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
-    PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
-    Organization organization = subscription.getOrganization();
-    return new ImmediatePaymentPreparation(
-        payment.getId(),
-        paymentMethod.getBillingKeyOrThrow(),
-        paymentMethod.getProvider(),
-        payment.getPlan(),
-        payment.getAmount(),
         PortOneCustomerRequest.of(
             String.valueOf(organization.getId()),
             organization.getName(),
@@ -130,5 +105,19 @@ public class ImmediatePaymentTransactionService {
     if (subscription.isStartPending()) {
       subscription.failStart(failedAt);
     }
+  }
+
+  // 활성화 트랜잭션의 롤백이 끝난 뒤 보상 필요 상태를 독립적으로 커밋한다.
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void requireCompensation(String paymentId, String reason) {
+    Payment payment = paymentRepository.findWithLockById(paymentId)
+        .orElseThrow(() -> new ApplicationException(ErrorCode.DO_NOT_GET_PAYMENT));
+
+    // 동일 보상 요청의 재처리를 허용한다.
+    if (payment.isCompensationRequired()) {
+      return;
+    }
+
+    payment.requireCompensation(reason);
   }
 }

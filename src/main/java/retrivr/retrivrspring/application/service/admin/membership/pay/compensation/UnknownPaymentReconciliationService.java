@@ -3,14 +3,14 @@ package retrivr.retrivrspring.application.service.admin.membership.pay.compensat
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionStartCompletionService;
+import retrivr.retrivrspring.application.service.admin.membership.subscription.SubscriptionPaymentResultService;
 import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
 import retrivr.retrivrspring.infrastructure.payment.portone.PortOneClient;
 import retrivr.retrivrspring.infrastructure.payment.portone.PortOneException;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOnePaymentResponse;
-import retrivr.retrivrspring.presentation.admin.membership.subscription.res.SubscriptionStartResponse;
+import retrivr.retrivrspring.global.error.ApplicationException;
+import retrivr.retrivrspring.global.error.ErrorCode;
 
 @Service
 @RequiredArgsConstructor
@@ -19,8 +19,7 @@ public class UnknownPaymentReconciliationService {
   private final PaymentRepository paymentRepository;
   private final PortOneClient portOneClient;
   private final PaymentReconciliationTransactionService transactionService;
-  private final SubscriptionStartCompletionService completionService;
-  private final BillingScheduleRequestService billingScheduleRequestService;
+  private final SubscriptionPaymentResultService completionService;
 
   public void reconcile(String paymentId) {
     Payment payment = paymentRepository.findById(paymentId).orElse(null);
@@ -72,18 +71,12 @@ public class UnknownPaymentReconciliationService {
       return;
     }
 
-    SubscriptionStartResponse subscriptionResponse;
     try {
-      subscriptionResponse = completionService.completeImmediatePayment(paymentId);
-    } catch (RuntimeException exception) {
-      completionService.requireCompensation(paymentId, exception.getMessage());
-      return;
-    }
-
-    try {
-      billingScheduleRequestService.request(subscriptionResponse.subscriptionId());
-    } catch (RuntimeException ignored) {
-      // 누락 예약 스케줄러가 복구한다.
+      completionService.completeStartAfterPayment(paymentId);
+    } catch (ApplicationException exception) {
+      if (exception.getErrorCode() != ErrorCode.SUBSCRIPTION_ACTIVATION_FAILED) {
+        throw exception;
+      }
     }
   }
 
@@ -105,7 +98,7 @@ public class UnknownPaymentReconciliationService {
         failedAt
     );
     if (resolved) {
-      completionService.failImmediatePayment(paymentId);
+      completionService.failStart(paymentId);
     }
   }
 

@@ -8,16 +8,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleCancellationService;
-import retrivr.retrivrspring.domain.entity.membership.Payment;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.recovery.PaymentScheduleRecoveryService;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentStatus;
 import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class BillingScheduleRetryScheduler {
+public class PaymentScheduleRetryScheduler {
 
   private static final List<PaymentStatus> TARGET_STATUSES = List.of(
       PaymentStatus.SCHEDULE_PENDING,
@@ -27,8 +25,7 @@ public class BillingScheduleRetryScheduler {
   );
 
   private final PaymentRepository paymentRepository;
-  private final BillingScheduleRequestService requestService;
-  private final BillingScheduleCancellationService cancellationService;
+  private final PaymentScheduleRecoveryService recoveryService;
 
   @Value("${scheduler.billing-schedule-retry.batch-size:50}")
   private int batchSize;
@@ -46,25 +43,11 @@ public class BillingScheduleRetryScheduler {
 
     for (String paymentId : paymentIds) {
       try {
-        recover(paymentId);
+        recoveryService.recover(paymentId);
       } catch (RuntimeException exception) {
         log.error("결제 예약 재시도 실패. paymentId={}", paymentId, exception);
       }
     }
   }
 
-  private void recover(String paymentId) {
-    Payment payment = paymentRepository.findById(paymentId).orElse(null);
-    if (payment == null) {
-      return;
-    }
-
-    if (payment.isSchedulePending() || payment.isScheduleUnknown()) {
-      requestService.retry(paymentId);
-      return;
-    }
-    if (payment.isScheduleCancelPending() || payment.isScheduleCancelUnknown()) {
-      cancellationService.retry(paymentId);
-    }
-  }
 }

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassExpirationService;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassService;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.BillingScheduleCancellationPreparation;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentScheduleCancellationPreparation;
 import retrivr.retrivrspring.domain.entity.membership.Coupon;
 import retrivr.retrivrspring.domain.entity.membership.CouponRegistration;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
@@ -92,8 +92,8 @@ public class CouponRegistrationTransactionService {
         couponRegistration
     );
 
-    BillingScheduleCancellationPreparation cancellation =
-        BillingScheduleCancellationPreparation.notRequired(null, null, null, null, null);
+    PaymentScheduleCancellationPreparation cancellation =
+        PaymentScheduleCancellationPreparation.notRequired(null, null, null, null, null);
     String subscriptionId = null;
     LocalDateTime nextBillingAt = null;
 
@@ -104,7 +104,7 @@ public class CouponRegistrationTransactionService {
 
       if (scheduledPayment != null) {
         scheduledPayment.requestScheduleCancellation(now);
-        cancellation = BillingScheduleCancellationPreparation.cancellationRequired(
+        cancellation = PaymentScheduleCancellationPreparation.cancellationRequired(
             subscription,
             scheduledPayment,
             membershipPass.getEndAt()

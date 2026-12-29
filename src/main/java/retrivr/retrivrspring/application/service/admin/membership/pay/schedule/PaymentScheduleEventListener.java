@@ -5,22 +5,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-import retrivr.retrivrspring.application.event.BillingScheduleRequestedEvent;
+import retrivr.retrivrspring.application.event.PaymentScheduleRequestedEvent;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class BillingScheduleEventListener {
+public class PaymentScheduleEventListener {
 
-  private final BillingScheduleRequestService requestService;
+  private final PaymentScheduleService paymentScheduleService;
 
   @TransactionalEventListener(
       phase = TransactionPhase.AFTER_COMMIT,
       fallbackExecution = true
   )
-  public void requestAfterCommit(BillingScheduleRequestedEvent event) {
+  public void requestAfterCommit(PaymentScheduleRequestedEvent event) {
     try {
-      requestService.request(event.subscriptionId());
+      paymentScheduleService.request(event.subscriptionId());
     } catch (RuntimeException exception) {
       // 예약 레코드 또는 누락 예약 스케줄러가 후속 복구한다.
       log.error(

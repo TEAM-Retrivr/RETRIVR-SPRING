@@ -7,8 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleCancellationService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.PaymentScheduleService;
 import retrivr.retrivrspring.domain.entity.membership.Coupon;
 import retrivr.retrivrspring.domain.entity.membership.CouponRegistration;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
@@ -30,8 +29,7 @@ public class CouponRegistrationService {
   private final CouponRegistrationRepository couponRegistrationRepository;
   private final OrganizationRepository organizationRepository;
   private final CouponRegistrationTransactionService transactionService;
-  private final BillingScheduleCancellationService cancellationService;
-  private final BillingScheduleRequestService requestService;
+  private final PaymentScheduleService paymentScheduleService;
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public CouponRegistrationResponse registerCoupon(Long organizationId, String couponId) {
@@ -44,12 +42,12 @@ public class CouponRegistrationService {
     );
     
     // 실제 결제 예약 취소
-    if (preparation.billingScheduleChangeRequired()) {
-      boolean previousScheduleCanceled = cancellationService.cancel(
+    if (preparation.paymentScheduleChangeRequired()) {
+      boolean previousScheduleCanceled = paymentScheduleService.cancel(
           preparation.cancellation()
       );
       if (previousScheduleCanceled) {
-        requestBillingScheduleSafely(preparation);
+        requestPaymentScheduleSafely(preparation);
       }
     }
 
@@ -61,9 +59,9 @@ public class CouponRegistrationService {
     );
   }
 
-  private void requestBillingScheduleSafely(CouponRegistrationPreparation preparation) {
+  private void requestPaymentScheduleSafely(CouponRegistrationPreparation preparation) {
     try {
-      requestService.request(preparation.subscriptionId());
+      paymentScheduleService.request(preparation.subscriptionId());
     } catch (RuntimeException exception) {
       log.error(
           "쿠폰 등록 후 결제 예약 요청 실패. subscriptionId={}",
