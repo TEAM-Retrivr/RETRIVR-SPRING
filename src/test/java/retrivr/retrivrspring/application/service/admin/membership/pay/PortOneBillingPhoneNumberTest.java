@@ -39,11 +39,9 @@ class PortOneBillingPhoneNumberTest {
     PortOnePaymentService service =
         new PortOnePaymentService(portOneClient, mock(PaymentRepository.class));
     PaymentMethod firstCard = PaymentMethod.register(
-        organization, PaymentProvider.KGINICIS, "first-key", true, now);
+        organization, PaymentProvider.KGINICIS, "first-key", true, "010-1234-5678", now);
     PaymentMethod secondCard = PaymentMethod.register(
-        organization, PaymentProvider.KGINICIS, "second-key", false, now);
-    firstCard.applyBillingPhoneNumber("010-1234-5678");
-    secondCard.applyBillingPhoneNumber("01087654321");
+        organization, PaymentProvider.KGINICIS, "second-key", false, "01087654321", now);
     Subscription subscription = Subscription.start(organization, SubscriptionPlan.MONTHLY, now);
     subscription.changePaymentMethod(firstCard);
 
@@ -70,21 +68,16 @@ class PortOneBillingPhoneNumberTest {
 
   @Test
   void onlyRequiresPhoneNumberForInicis() {
-    PaymentMethod inicis = PaymentMethod.register(
-        organization, PaymentProvider.KGINICIS, "billing-key", true, now);
-    assertThatThrownBy(() -> inicis.applyBillingPhoneNumber(null))
+    assertThatThrownBy(() -> PaymentMethod.register(
+        organization, PaymentProvider.KGINICIS, "billing-key", true, null, now))
         .isInstanceOfSatisfying(DomainException.class, exception ->
             assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_PHONE_NUMBER_REQUIRED));
-    assertThatThrownBy(() -> inicis.applyBillingPhoneNumber("invalid"))
+    assertThatThrownBy(() -> PaymentMethod.register(
+        organization, PaymentProvider.KGINICIS, "billing-key", true, "invalid", now))
         .isInstanceOfSatisfying(DomainException.class, exception ->
             assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_PHONE_NUMBER_EXCEPTION));
-    inicis.applyBillingPhoneNumber("010-1234-5678");
-    inicis.applyBillingPhoneNumber(null);
-    assertThat(inicis.getPhoneNumberForBilling()).isEqualTo("01012345678");
-
     PaymentMethod kakao = PaymentMethod.register(
-        organization, PaymentProvider.KAKAOPAY, "billing-key", true, now);
-    kakao.applyBillingPhoneNumber(null);
+        organization, PaymentProvider.KAKAOPAY, "billing-key", true, null, now);
     assertThat(kakao.getPhoneNumberForBilling()).isNull();
   }
 }
