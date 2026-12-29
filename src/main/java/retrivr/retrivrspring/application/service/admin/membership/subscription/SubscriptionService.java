@@ -138,6 +138,7 @@ public class SubscriptionService {
 
     // 결제수단 변경
     paymentMethodService.changeDefaultPaymentMethod(loginOrganizationId, paymentMethod.getId());
+    paymentMethod.applyBillingPhoneNumber(request.phoneNumber());
 
     if (lastRegisteredPass != null) {
       if (lastRegisteredPass.isOverDue(now)) {

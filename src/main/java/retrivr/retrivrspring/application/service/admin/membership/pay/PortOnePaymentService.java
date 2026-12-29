@@ -60,7 +60,7 @@ public class PortOnePaymentService {
               paymentMethod.getBillingKeyOrThrow(),
               null,
               orderName(plan),
-              customer(organization),
+              customer(organization, paymentMethod),
               null,
               PortOnePaymentAmountRequest.total(plan.getPrice()),
               CURRENCY_KRW,
@@ -138,7 +138,7 @@ public class PortOnePaymentService {
         paymentMethod.getBillingKeyOrThrow(),
         null,
         orderName(subscription.getPlan()),
-        customer(subscription.getOrganization()),
+        customer(subscription.getOrganization(), paymentMethod),
         null,
         PortOnePaymentAmountRequest.total(subscription.getPlan().getPrice()),
         CURRENCY_KRW,
@@ -204,12 +204,12 @@ public class PortOnePaymentService {
     return "Retrivr " + plan.getKorean() + " 구독";
   }
 
-  private PortOneCustomerRequest customer(Organization organization) {
+  private PortOneCustomerRequest customer(Organization organization, PaymentMethod paymentMethod) {
     return PortOneCustomerRequest.of(
         String.valueOf(organization.getId()),
         organization.getName(),
         organization.getEmail(),
-        null
+        paymentMethod.getPhoneNumberForBilling()
     );
   }
 
