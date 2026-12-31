@@ -19,10 +19,8 @@ import retrivr.retrivrspring.application.service.admin.membership.subscription.S
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionPlan;
 import retrivr.retrivrspring.global.auth.AuthOrg;
 import retrivr.retrivrspring.global.auth.AuthUser;
-import retrivr.retrivrspring.presentation.admin.membership.subscription.req.SubscriptionPlanChangeRequest;
 import retrivr.retrivrspring.presentation.admin.membership.subscription.req.SubscriptionStartRequest;
 import retrivr.retrivrspring.presentation.admin.membership.subscription.res.SubscriptionCancelResponse;
-import retrivr.retrivrspring.presentation.admin.membership.subscription.res.SubscriptionPlanChangeResponse;
 import retrivr.retrivrspring.presentation.admin.membership.subscription.res.SubscriptionPaymentPreviewResponse;
 import retrivr.retrivrspring.presentation.admin.membership.subscription.res.SubscriptionStartResponse;
 
@@ -59,7 +57,9 @@ public class SubscriptionController {
       summary = "구독 시작",
       description = """
           조직의 월간/연간 구독을 시작합니다.
-          결제 성공 후 Subscription을 활성화하고 MembershipPass를 생성합니다.
+          즉시 결제 성공 후 Subscription을 활성화하고 MembershipPass를 생성합니다.
+          기존 이용권이 있는 경우 첫 결제 예약이 성공하면 Subscription을 활성화합니다.
+          결제 또는 예약 결과가 미확정이면 확인 대기 응답을 반환합니다.
           """
   )
   @ApiResponse(
@@ -67,6 +67,8 @@ public class SubscriptionController {
       description = "구독 시작 성공",
       content = @Content(schema = @Schema(implementation = SubscriptionStartResponse.class))
   )
+  @ApiResponse(responseCode = "202", description = "결제 또는 예약 결과 확인 대기 (PAYMENT_CONFIRMATION_PENDING)")
+  @ApiResponse(responseCode = "402", description = "결제 또는 예약 실패 확정 (PAYMENT_FAILED)")
   public SubscriptionStartResponse startSubscription(
       @Parameter(hidden = true) @AuthOrg AuthUser loginUser,
       @Valid @RequestBody SubscriptionStartRequest request
@@ -91,25 +93,5 @@ public class SubscriptionController {
       @Parameter(hidden = true) @AuthOrg AuthUser loginUser
   ) {
     return subscriptionService.cancelSubscription(loginUser.organizationId());
-  }
-
-  @PatchMapping("/plans")
-  @Operation(
-      summary = "구독 플랜 변경",
-      description = """
-          현재 조직의 구독 플랜을 변경합니다.
-          기존 예약 결제를 취소하고, 다음 결제일에 변경된 플랜 가격으로 예약 결제를 다시 등록합니다.
-          """
-  )
-  @ApiResponse(
-      responseCode = "200",
-      description = "구독 플랜 변경 성공",
-      content = @Content(schema = @Schema(implementation = SubscriptionPlanChangeResponse.class))
-  )
-  public SubscriptionPlanChangeResponse changeSubscriptionPlan(
-      @Parameter(hidden = true) @AuthOrg AuthUser loginUser,
-      @Valid @RequestBody SubscriptionPlanChangeRequest request
-  ) {
-    return subscriptionService.changeSubscriptionPlan(loginUser.organizationId(), request);
   }
 }

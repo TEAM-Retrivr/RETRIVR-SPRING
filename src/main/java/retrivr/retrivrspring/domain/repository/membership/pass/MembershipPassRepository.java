@@ -1,16 +1,13 @@
 package retrivr.retrivrspring.domain.repository.membership.pass;
 
-import jakarta.persistence.LockModeType;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
+import retrivr.retrivrspring.domain.entity.membership.Payment;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassType;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
@@ -18,6 +15,8 @@ import retrivr.retrivrspring.domain.entity.organization.Organization;
 public interface MembershipPassRepository extends JpaRepository<MembershipPass, String> {
 
   Optional<MembershipPass> findFirstByOrganizationOrderBySequenceDesc(Organization organization);
+
+  Optional<MembershipPass> findByPayment(Payment payment);
 
   Optional<MembershipPass> findFirstByOrganizationAndStatusOrderBySequenceDesc(Organization organization, MembershipPassStatus status);
 
@@ -27,34 +26,26 @@ public interface MembershipPassRepository extends JpaRepository<MembershipPass, 
 
   List<MembershipPass> findAllByOrganizationAndSourceTypeAndStatusIsNotOrderBySequenceAsc(Organization organization, MembershipPassType sourceType, MembershipPassStatus status);
 
-  List<MembershipPass> findAllByOrganizationAndSequenceLessThanAndCreatedAtBetweenOrderBySequenceDesc(Organization organization, Long sequence, LocalDateTime start, LocalDateTime end, Pageable pageable);
-
-  @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("""
-      select mp
-      from MembershipPass mp
-      join fetch mp.organization o
-      where mp.status = :status
-        and mp.endAt <= :now
-      order by mp.endAt asc
-  """)
-  List<MembershipPass> findExpiredActivePassesForUpdate(
-      @Param("status") MembershipPassStatus status,
-      @Param("now") LocalDateTime now
+  List<MembershipPass> findAllByOrganizationAndStatusInOrderBySequenceAsc(
+      Organization organization, List<MembershipPassStatus> statuses
   );
 
-  @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("""
-      select mp
+      select mp.organization.id
       from MembershipPass mp
-      join fetch mp.organization o
-      where mp.status = :status
-        and mp.endAt <= :now
-      order by mp.endAt asc
-      limit 1
+      where (mp.status in (:activeStatus, :registeredStatus) and mp.endAt <= :now)
+         or (mp.status = :registeredStatus and mp.startAt <= :now and mp.endAt > :now
+             and not exists (
+               select currentPass.id from MembershipPass currentPass
+               where currentPass.organization = mp.organization
+                 and currentPass.status = :activeStatus and currentPass.endAt > :now
+             ))
+      group by mp.organization.id
+      order by min(mp.endAt) asc
   """)
-  Optional<MembershipPass> findFirstExpiredActivePassesForUpdate(
-      @Param("status") MembershipPassStatus status,
+  List<Long> findOrganizationIdsWithDuePasses(
+      @Param("activeStatus") MembershipPassStatus activeStatus,
+      @Param("registeredStatus") MembershipPassStatus registeredStatus,
       @Param("now") LocalDateTime now
   );
 }

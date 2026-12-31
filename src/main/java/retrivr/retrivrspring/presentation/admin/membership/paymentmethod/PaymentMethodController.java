@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import retrivr.retrivrspring.application.service.admin.membership.pay.PaymentMethodService;
+import retrivr.retrivrspring.application.service.admin.membership.pay.method.PaymentMethodService;
 import retrivr.retrivrspring.global.auth.AuthOrg;
 import retrivr.retrivrspring.global.auth.AuthUser;
 import retrivr.retrivrspring.presentation.admin.membership.paymentmethod.req.PaymentMethodCreateRequest;
@@ -37,7 +37,8 @@ public class PaymentMethodController {
       summary = "결제수단 추가",
       description = """
           현재 조직에 PortOne V2 billingKey 기반 결제수단을 추가합니다.
-          카드번호, CVC, 유효기간은 저장하지 않고 billingKey만 저장합니다.
+          카드번호, CVC, 유효기간은 저장하지 않습니다.
+          KG이니시스 카드 등록 시 phoneNumber를 해당 결제수단에 저장합니다.
           첫 번째 결제수단은 자동으로 기본 결제수단이 됩니다.
           """
   )

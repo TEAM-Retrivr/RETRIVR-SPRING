@@ -15,6 +15,9 @@ public record PaymentMethodCreateRequest(
     String billingKey,
 
     @Schema(description = "기본 결제수단 지정 여부", example = "true")
-    boolean isDefault
+    boolean isDefault,
+
+    @Schema(description = "KG이니시스 카드 등록 시 필수인 결제 고객 연락처", example = "010-1234-5678")
+    String phoneNumber
 ) {
 }

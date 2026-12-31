@@ -186,6 +186,7 @@ public enum ErrorCode {
     SUBSCRIPTION_STATUS_CONFLICT(HttpStatus.CONFLICT, 12304, "구독 상태를 전환할 수 없습니다."),
     NOT_FOUND_SUBSCRIPTION(HttpStatus.NOT_FOUND, 12305, "유효한 구독 정보를 찾을 수 없습니다."),
     ALREADY_SAME_SUBSCRIPTION_PLAN(HttpStatus.CONFLICT, 12306, "이미 동일한 플랜을 사용중입니다."),
+    SUBSCRIPTION_ACTIVATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, 12307, "구독 활성화에 실패했습니다."),
 
     // 12400: Payment Error
     PAYMENT_FAILED(HttpStatus.PAYMENT_REQUIRED, 12400, "결제가 실패했습니다."),
@@ -194,6 +195,8 @@ public enum ErrorCode {
     PAYMENT_STATUS_TRANSITION_EXCEPTION(HttpStatus.BAD_REQUEST, 12403, "결제 상태를 요청된 상태로 변경할 수 없습니다."),
     NOT_FOUND_SCHEDULED_PAYMENT(HttpStatus.NOT_FOUND, 12404, "예약된 결제를 찾을 수 없습니다."),
     DO_NOT_GET_PAYMENT(HttpStatus.CONFLICT, 12405, "연결된 결제 내역을 가져올 수 없습니다."),
+    PAYMENT_PHONE_NUMBER_REQUIRED(HttpStatus.BAD_REQUEST, 12406, "이니시스 결제수단에 휴대전화 번호를 등록해 주세요."),
+    PAYMENT_CONFIRMATION_PENDING(HttpStatus.ACCEPTED, 12407, "결제 결과를 확인하고 있습니다. 다시 결제하지 마세요."),
     // 12500: Payment Method Error
     NOT_DELETABLE_DEFAULT_PAYMENT_METHOD(HttpStatus.BAD_REQUEST, 12505, "기본 결제수단은 삭제할 수 없습니다."),
 
@@ -216,6 +219,11 @@ public enum ErrorCode {
     LOCKER_DISABLED(HttpStatus.CONFLICT, 13106, "비활성화된 사물함은 대여 가능 여부를 변경할 수 없습니다."),
     LOCKER_RENTAL_ENABLE_NOT_ALLOWED(HttpStatus.CONFLICT, 13107, "대여 불가 상태의 사물함만 대여 가능 상태로 변경할 수 있습니다."),
     LOCKER_RENTAL_ALREADY_DISABLED(HttpStatus.CONFLICT, 13108, "이미 대여 불가 상태인 사물함입니다."),
+    LOCKER_OWNER_MISMATCH(HttpStatus.UNAUTHORIZED, 13109,"사물함 접근에 대한 권한이 없습니다."),
+    LOCKER_NOT_ADJACENT(HttpStatus.BAD_REQUEST, 13110, "상하좌우로 인접한 사물함만 병합할 수 있습니다."),
+    LOCKER_COMBINED_ENABLE_NOT_ALLOWED(HttpStatus.CONFLICT, 13111, "병합된 구성원 사물함은 개별적으로 활성화할 수 없습니다."),
+    LOCKER_NOT_REPRESENTATIVE(HttpStatus.CONFLICT, 13112, "병합할 부모 사물함은 대표 사물함이어야 합니다."),
+    LOCKER_SELF_COMBINATION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, 13113, "사물함은 자기 자신과 병합할 수 없습니다."),
 
     // 13200: Locker Rental Error
     INVALID_LOCKER_RENTAL_VALUE(HttpStatus.BAD_REQUEST, 13200, "사물함 대여 정보가 올바르지 않습니다."),
