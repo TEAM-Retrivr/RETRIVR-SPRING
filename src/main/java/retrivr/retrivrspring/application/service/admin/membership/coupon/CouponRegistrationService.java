@@ -7,8 +7,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleCancellationService;
-import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.BillingScheduleRequestService;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.PaymentScheduleService;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentScheduleCancellationResult;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentSchedulePreparation;
 import retrivr.retrivrspring.domain.entity.membership.Coupon;
 import retrivr.retrivrspring.domain.entity.membership.CouponRegistration;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
@@ -21,8 +22,8 @@ import retrivr.retrivrspring.presentation.admin.membership.coupon.res.AdminCoupo
 import retrivr.retrivrspring.presentation.admin.membership.coupon.res.CouponRegistrationResponse;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CouponRegistrationService {
 
@@ -30,8 +31,7 @@ public class CouponRegistrationService {
   private final CouponRegistrationRepository couponRegistrationRepository;
   private final OrganizationRepository organizationRepository;
   private final CouponRegistrationTransactionService transactionService;
-  private final BillingScheduleCancellationService cancellationService;
-  private final BillingScheduleRequestService requestService;
+  private final PaymentScheduleService paymentScheduleService;
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public CouponRegistrationResponse registerCoupon(Long organizationId, String couponId) {
@@ -42,14 +42,19 @@ public class CouponRegistrationService {
         couponId,
         LocalDateTime.now()
     );
-    
-    // 실제 결제 예약 취소
-    if (preparation.billingScheduleChangeRequired()) {
-      boolean previousScheduleCanceled = cancellationService.cancel(
-          preparation.cancellation()
-      );
-      if (previousScheduleCanceled) {
-        requestBillingScheduleSafely(preparation);
+    // 쿠폰 등록 커밋 후 예약 변경이 실패하면 기존 상태를 바탕으로 스케줄러가 복구한다.
+    if (preparation.paymentScheduleChangeRequired()) {
+      try {
+        PaymentScheduleCancellationResult cancellationResult = paymentScheduleService.cancel(
+            preparation.cancellation()
+        );
+        if (cancellationResult.canScheduleNextBilling()) {
+          PaymentSchedulePreparation nextSchedule =
+              paymentScheduleService.prepareNextBillingSchedule(preparation.subscriptionId());
+          paymentScheduleService.requestWithPreparedSchedule(nextSchedule);
+        }
+      } catch (RuntimeException exception) {
+        log.error("쿠폰 등록 후 결제 예약 변경 실패. subscriptionId={}", preparation.subscriptionId(), exception);
       }
     }
 
@@ -59,18 +64,6 @@ public class CouponRegistrationService {
         preparation.couponId(),
         preparation.membershipPassId()
     );
-  }
-
-  private void requestBillingScheduleSafely(CouponRegistrationPreparation preparation) {
-    try {
-      requestService.request(preparation.subscriptionId());
-    } catch (RuntimeException exception) {
-      log.error(
-          "쿠폰 등록 후 결제 예약 요청 실패. subscriptionId={}",
-          preparation.subscriptionId(),
-          exception
-      );
-    }
   }
 
   public AdminCouponCodeCheckResponse checkCouponCode(Long organizationId, String couponCode) {

@@ -39,10 +39,11 @@ public class MembershipPassService {
   private final SubscriptionRepository subscriptionRepository;
 
   @Transactional
-  public MembershipPass generateCouponMembershipPass(Long loginOrganizationId,
-      CouponRegistration couponRegistration) {
-    LocalDateTime now = LocalDateTime.now();
-
+  public MembershipPass generateCouponMembershipPass(
+      Long loginOrganizationId,
+      CouponRegistration couponRegistration,
+      LocalDateTime now
+  ) {
     Organization organization = organizationRepository.findById(loginOrganizationId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
 
@@ -136,10 +137,12 @@ public class MembershipPassService {
   }
 
   @Transactional
-  public MembershipPass generateSubscriptionMembershipPassWithPayment(Long loginOrganizationId,
-      Payment payment, Subscription subscription) {
-    LocalDateTime now = LocalDateTime.now();
-
+  public MembershipPass generateSubscriptionMembershipPassWithPayment(
+      Long loginOrganizationId,
+      Payment payment,
+      Subscription subscription,
+      LocalDateTime now
+  ) {
     Organization organization = organizationRepository.findById(loginOrganizationId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
 

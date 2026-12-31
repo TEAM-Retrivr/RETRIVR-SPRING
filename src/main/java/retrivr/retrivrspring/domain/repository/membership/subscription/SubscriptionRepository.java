@@ -1,5 +1,6 @@
 package retrivr.retrivrspring.domain.repository.membership.subscription;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
@@ -20,11 +21,15 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Stri
 
   Optional<Subscription> findByPaymentScheduleId(String paymentScheduleId);
 
+  @Query("select s.organization.id from Subscription s where s.id = :subscriptionId")
+  Optional<Long> findOrganizationIdBySubscriptionId(@Param("subscriptionId") String subscriptionId);
+
   @Query("""
       select s.id
       from Subscription s
       where s.status = :subscriptionStatus
-        and s.nextBillingAt is not null
+        and s.nextBillingAt > :now
+        and s.updatedAt <= :retryBefore
         and not exists (
           select p.id
           from Payment p
@@ -33,9 +38,11 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Stri
         )
       order by s.nextBillingAt asc
       """)
-  List<String> findIdsMissingBillingSchedule(
+  List<String> findIdsMissingPaymentSchedule(
       @Param("subscriptionStatus") SubscriptionStatus subscriptionStatus,
       @Param("paymentStatuses") List<PaymentStatus> paymentStatuses,
+      @Param("now") LocalDateTime now,
+      @Param("retryBefore") LocalDateTime retryBefore,
       Pageable pageable
   );
 }

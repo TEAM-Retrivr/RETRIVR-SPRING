@@ -1,6 +1,7 @@
 package retrivr.retrivrspring.application.service.admin.membership.pass;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -52,35 +53,38 @@ public class MembershipPassExpirationService {
     Organization lockedOrganization = organizationRepository.findByIdForUpdate(organizationId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
 
-    MembershipPass expiredPass = membershipPassRepository
-        .findFirstByOrganizationAndStatusAndEndAtLessThanEqualOrderByEndAtAsc(
+    List<MembershipPass> passes = membershipPassRepository
+        .findAllByOrganizationAndStatusInOrderBySequenceAsc(
             lockedOrganization,
-            MembershipPassStatus.ACTIVE,
-            now
-        )
-        .orElse(null);
+            List.of(MembershipPassStatus.ACTIVE, MembershipPassStatus.REGISTERED)
+        );
 
-    if (expiredPass == null) {
-      return false;
+    boolean expiredAny = false;
+    for (MembershipPass pass : passes) {
+      if (pass.isOverDue(now)) {
+        pass.expire(now);
+        expiredAny = true;
+      }
     }
 
-    MembershipPass nextPass = membershipPassRepository
-        .findFirstByOrganizationAndStatusOrderBySequenceAsc(
-            lockedOrganization,
-            MembershipPassStatus.REGISTERED
-        )
+    // 유효한 활성 이용권이 있는 동안에는 다른 이용권을 중복 활성화하지 않는다.
+    if (passes.stream().anyMatch(MembershipPass::isActive)) {
+      return expiredAny;
+    }
+
+    MembershipPass nextPass = passes.stream()
+        .filter(pass -> pass.isActivable(now))
+        .findFirst()
         .orElse(null);
 
-    // 다음 패스가 존재한다면 활성화한 후 기존 패스 만료시킴
     if (nextPass != null) {
       nextPass.activate(now);
-      expiredPass.expire(now);
       return true;
     }
 
-    expiredPass.expire(now);
-
-    if (paymentReconciliationRequired) {
+    // 아직 시작하지 않은 등록 이용권이 있으면 시작 시각까지 대기한다.
+    if (expiredAny && paymentReconciliationRequired && passes.stream()
+        .noneMatch(pass -> pass.getStatus() == MembershipPassStatus.REGISTERED)) {
       // 예약 결제 건에 대한 검증 및 다음 패스 제작
       paymentRepository.findByOrganizationAndStatus(lockedOrganization, PaymentStatus.SCHEDULED)
           .ifPresent(
@@ -89,27 +93,22 @@ public class MembershipPassExpirationService {
               )
           );
     }
-    return true;
+    return expiredAny;
   }
 
   @Transactional
   public Subscription processExpireCurrentPassWhenPaymentSuccess(Organization organization, Payment payment, LocalDateTime now) {
-    MembershipPass currentPass = membershipPassRepository
-        .findFirstByOrganizationAndStatusOrderBySequenceDesc(
-            organization,
-            MembershipPassStatus.ACTIVE
-        )
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ACTIVE_PASS));
+    // 만료 스케줄러가 이미 이용권을 만료했더라도 확인된 결제의 이용권 생성을 진행한다.
+    processExpiredPass(organization.getId(), now, false);
 
     Subscription subscription = subscriptionRepository.findByOrganization(organization)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
 
-    currentPass.expire(now);
-
     MembershipPass membershipPass = membershipPassService.generateSubscriptionMembershipPassWithPayment(
         organization.getId(),
         payment,
-        subscription
+        subscription,
+        now
     );
 
     subscription.scheduleNextBillingAt(membershipPass.getEndAt());

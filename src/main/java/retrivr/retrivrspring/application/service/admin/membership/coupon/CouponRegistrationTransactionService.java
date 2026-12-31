@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassExpirationService;
 import retrivr.retrivrspring.application.service.admin.membership.pass.MembershipPassService;
-import retrivr.retrivrspring.application.service.admin.membership.subscription.BillingScheduleCancellationPreparation;
+import retrivr.retrivrspring.application.service.admin.membership.pay.schedule.res.PaymentScheduleCancellationPreparation;
 import retrivr.retrivrspring.domain.entity.membership.Coupon;
 import retrivr.retrivrspring.domain.entity.membership.CouponRegistration;
 import retrivr.retrivrspring.domain.entity.membership.MembershipPass;
@@ -63,8 +63,13 @@ public class CouponRegistrationTransactionService {
     validateCoupon(coupon, organization, now);
 
     Subscription subscription = subscriptionRepository.findByOrganization(organization)
-        .filter(Subscription::isActive)
         .orElse(null);
+    if (subscription != null && subscription.isStartPending()) {
+      throw new ApplicationException(ErrorCode.PAYMENT_CONFIRMATION_PENDING);
+    }
+    if (subscription != null && !subscription.isActive()) {
+      subscription = null;
+    }
     
     // 이미 결제 예약 혹은 결제 관련 로직이 처리 중인 경우 예외 처리
     // 정확히 Scheduled 인 상태일 경우만 반환
@@ -89,11 +94,12 @@ public class CouponRegistrationTransactionService {
     // 바깥 트랜잭션에서 획득한 Organization Lock을 유지한 상태로 쿠폰 패스를 생성한다.
     MembershipPass membershipPass = membershipPassService.generateCouponMembershipPass(
         organizationId,
-        couponRegistration
+        couponRegistration,
+        now
     );
 
-    BillingScheduleCancellationPreparation cancellation =
-        BillingScheduleCancellationPreparation.notRequired(null, null, null, null, null);
+    PaymentScheduleCancellationPreparation cancellation =
+        PaymentScheduleCancellationPreparation.notRequired(null, null, null, null, null);
     String subscriptionId = null;
     LocalDateTime nextBillingAt = null;
 
@@ -104,7 +110,7 @@ public class CouponRegistrationTransactionService {
 
       if (scheduledPayment != null) {
         scheduledPayment.requestScheduleCancellation(now);
-        cancellation = BillingScheduleCancellationPreparation.cancellationRequired(
+        cancellation = PaymentScheduleCancellationPreparation.cancellationRequired(
             subscription,
             scheduledPayment,
             membershipPass.getEndAt()
@@ -131,20 +137,33 @@ public class CouponRegistrationTransactionService {
       return null;
     }
 
-    Payment workflowPayment = paymentRepository
-        .findFirstByOrganizationAndStatusInOrderByCreatedAtDesc(
+    List<Payment> workflowPayments = paymentRepository
+        .findWithLockByOrganizationAndStatusIn(
             organization,
             BILLING_WORKFLOW_STATUSES
-        )
-        .orElse(null);
+        );
 
-    if (workflowPayment != null && !workflowPayment.isScheduled()) {
+    if (workflowPayments.isEmpty()) {
+      return null;
+    }
+    if (workflowPayments.size() != 1 || !workflowPayments.getFirst().isScheduled()) {
       throw new ApplicationException(
           ErrorCode.SUBSCRIPTION_STATUS_CONFLICT,
           "기존 결제 예약 또는 환불 처리가 끝난 후 쿠폰을 등록할 수 있습니다."
       );
     }
-    return workflowPayment;
+    Payment scheduledPayment = workflowPayments.getFirst();
+    LocalDateTime scheduledBillingAt = scheduledPayment.getScheduledBillingAt();
+    String scheduleId = scheduledPayment.getPortOneScheduleId();
+    if (scheduledBillingAt == null || !scheduledBillingAt.equals(subscription.getNextBillingAt())
+        || scheduleId == null || scheduleId.isBlank()
+        || !scheduleId.equals(subscription.getPaymentScheduleId())) {
+      throw new ApplicationException(
+          ErrorCode.SUBSCRIPTION_STATUS_CONFLICT,
+          "구독 정보와 기존 결제 예약 정보가 일치하지 않습니다."
+      );
+    }
+    return scheduledPayment;
   }
 
   private void validateCoupon(Coupon coupon, Organization organization, LocalDateTime now) {
