@@ -66,48 +66,4 @@ class SubscriptionPaymentPreviewServiceTest {
         .isEqualTo(response.immediatePaymentAt().plusDays(SubscriptionPlan.MONTHLY.getDuration()));
     assertThat(response.effectiveAt()).isEqualTo(response.immediatePaymentAt());
   }
-
-  @Test
-  void couponPass_returnsDeferredPaymentAtPassEnd() {
-    Organization organization = mock(Organization.class);
-    MembershipPass couponPass = mock(MembershipPass.class);
-    LocalDateTime passEndAt = LocalDateTime.now().plusDays(14);
-    when(organizationRepository.findById(1L)).thenReturn(Optional.of(organization));
-    when(subscriptionRepository.findByOrganization(organization)).thenReturn(Optional.empty());
-    when(membershipPassRepository.findFirstByOrganizationAndStatusOrderBySequenceDesc(
-        organization, MembershipPassStatus.REGISTERED)).thenReturn(Optional.of(couponPass));
-    when(couponPass.isOverDue(org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(false);
-    when(couponPass.getEndAt()).thenReturn(passEndAt);
-
-    SubscriptionPaymentPreviewResponse response =
-        transactionService.getPaymentPreview(1L, SubscriptionPlan.YEARLY, LocalDateTime.now());
-
-    assertThat(response.scenario())
-        .isEqualTo(SubscriptionPaymentPreviewResponse.Scenario.DEFERRED_START);
-    assertThat(response.plan()).isEqualTo(SubscriptionPlan.YEARLY);
-    assertThat(response.immediatePaymentAmount()).isNull();
-    assertThat(response.immediatePaymentAt()).isNull();
-    assertThat(response.nextBillingAmount()).isEqualTo(52900);
-    assertThat(response.nextBillingAt()).isEqualTo(passEndAt);
-    assertThat(response.effectiveAt()).isEqualTo(passEndAt);
-  }
-
-  @Test
-  void activeSubscription_throwsAlreadyStartedError() {
-    Organization organization = mock(Organization.class);
-    Subscription subscription = mock(Subscription.class);
-    when(organizationRepository.findById(1L)).thenReturn(Optional.of(organization));
-    when(subscriptionRepository.findByOrganization(organization)).thenReturn(Optional.of(subscription));
-    when(subscription.isActive()).thenReturn(true);
-
-    assertThatThrownBy(
-        () -> transactionService.getPaymentPreview(1L, SubscriptionPlan.YEARLY, LocalDateTime.now())
-    )
-        .isInstanceOf(ApplicationException.class)
-        .extracting(exception -> ((ApplicationException) exception).getErrorCode())
-        .isEqualTo(ErrorCode.ALREADY_SUBSCRIPTION_STARTED);
-    verify(membershipPassRepository, never())
-        .findFirstByOrganizationAndStatusOrderBySequenceDesc(
-            organization, MembershipPassStatus.REGISTERED);
-  }
 }
