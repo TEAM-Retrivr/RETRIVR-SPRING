@@ -43,6 +43,7 @@ public class PaymentMethodService {
             request.provider(),
             request.billingKey(),
             shouldUseAsDefault,
+            request.phoneNumber(),
             now
         )
     );

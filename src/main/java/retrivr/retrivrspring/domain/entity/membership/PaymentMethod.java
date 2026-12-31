@@ -50,6 +50,9 @@ public class PaymentMethod extends BaseTimeEntity {
   @Column(nullable = false, length = 255)
   private String billingKey;
 
+  @Column(length = 11)
+  private String billingPhoneNumber;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private PaymentMethodStatus status;
@@ -67,6 +70,7 @@ public class PaymentMethod extends BaseTimeEntity {
       PaymentProvider provider,
       String billingKey,
       boolean isDefault,
+      String phoneNumber,
       LocalDateTime now
   ) {
     validateProvider(provider);
@@ -75,6 +79,7 @@ public class PaymentMethod extends BaseTimeEntity {
         .organization(organization)
         .provider(provider)
         .billingKey(billingKey)
+        .billingPhoneNumber(resolveBillingPhoneNumber(provider, phoneNumber))
         .status(PaymentMethodStatus.ACTIVE)
         .isDefault(isDefault)
         .registeredAt(now)
@@ -122,6 +127,29 @@ public class PaymentMethod extends BaseTimeEntity {
   public String getBillingKeyOrThrow() {
     validateBillingKey(this.billingKey);
     return this.billingKey;
+  }
+
+  public String getPhoneNumberForBilling() {
+    if (provider != PaymentProvider.KGINICIS) {
+      return null;
+    }
+    if (billingPhoneNumber == null) {
+      throw new DomainException(ErrorCode.PAYMENT_PHONE_NUMBER_REQUIRED);
+    }
+    return billingPhoneNumber;
+  }
+
+  private static String resolveBillingPhoneNumber(PaymentProvider provider, String phoneNumber) {
+    if (provider != PaymentProvider.KGINICIS) {
+      return null;
+    }
+    if (phoneNumber == null || phoneNumber.isBlank()) {
+      throw new DomainException(ErrorCode.PAYMENT_PHONE_NUMBER_REQUIRED);
+    }
+    if (!phoneNumber.matches("0[0-9]{2}(?:[0-9]{7,8}|-[0-9]{3,4}-[0-9]{4})")) {
+      throw new DomainException(ErrorCode.INVALID_PHONE_NUMBER_EXCEPTION);
+    }
+    return phoneNumber.replace("-", "");
   }
 
   private static void validateProvider(PaymentProvider provider) {
