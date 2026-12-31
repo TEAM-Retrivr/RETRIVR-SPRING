@@ -35,6 +35,7 @@ public class ImmediatePaymentTransactionService {
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
     PaymentMethod paymentMethod = subscription.getPaymentMethodOrThrow();
     String billingKey = paymentMethod.getBillingKeyOrThrow();
+    String phoneNumber = paymentMethod.getPhoneNumberForBilling();
     Organization organization = subscription.getOrganization();
     String paymentId = "i_" + UUID.randomUUID();
 
@@ -59,7 +60,7 @@ public class ImmediatePaymentTransactionService {
             String.valueOf(organization.getId()),
             organization.getName(),
             organization.getEmail(),
-            null
+            phoneNumber
         ),
         true
     );
@@ -87,7 +88,7 @@ public class ImmediatePaymentTransactionService {
     return new ImmediatePaymentPreparation(
         payment.getId(), billingKey, payment.getProvider(), payment.getPlan(), payment.getAmount(),
         PortOneCustomerRequest.of(String.valueOf(organization.getId()), organization.getName(),
-            organization.getEmail(), null), false
+            organization.getEmail(), paymentMethod.getPhoneNumberForBilling()), false
     );
   }
 

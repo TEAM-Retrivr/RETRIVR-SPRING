@@ -49,7 +49,7 @@ public record PaymentSchedulePreparation(
             String.valueOf(organization.getId()),
             organization.getName(),
             organization.getEmail(),
-            null
+            payment.isScheduled() ? null : paymentMethod.getPhoneNumberForBilling()
         ),
         payment.isScheduled(),
         newlyCreated
