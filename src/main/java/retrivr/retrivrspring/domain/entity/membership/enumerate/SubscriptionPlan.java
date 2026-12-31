@@ -6,8 +6,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Getter
 public enum SubscriptionPlan {
-  MONTHLY("월간", 4900, 31),
-  YEARLY("연간", 52900, 365);
+  MONTHLY("월간", 4900, 31);
 
   private final String korean;
   private final int price;

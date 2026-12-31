@@ -20,7 +20,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.springframework.lang.Nullable;
 import retrivr.retrivrspring.domain.entity.BaseTimeEntity;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionPlan;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionStatus;
@@ -57,7 +56,7 @@ public class Subscription extends BaseTimeEntity {
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
-  private SubscriptionStatus status; // ACTIVE, CANCELED, PAYMENT_FAILED
+  private SubscriptionStatus status; // START_PENDING, ACTIVE, CANCELED, PAYMENT_FAILED
 
   private LocalDateTime nextBillingAt; // 다음 결제 시각
 
@@ -78,7 +77,58 @@ public class Subscription extends BaseTimeEntity {
 
   private static final int MAX_PAYMENT_FAIL_COUNT = 3;
 
+  public static Subscription prepareStart(
+      Organization organization,
+      SubscriptionPlan plan,
+      PaymentMethod paymentMethod,
+      LocalDateTime now
+  ) {
+    if (organization == null || plan == null || paymentMethod == null) {
+      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION);
+    }
+
+    paymentMethod.validateOwner(organization);
+    paymentMethod.validateActive();
+
+    return Subscription.builder()
+        .organization(organization)
+        .plan(plan)
+        .status(SubscriptionStatus.START_PENDING)
+        .paymentMethod(paymentMethod)
+        .startedAt(now)
+        .build();
+  }
+
+  public void prepareRestart(
+      Organization organization,
+      SubscriptionPlan plan,
+      PaymentMethod paymentMethod
+  ) {
+    validateOwner(organization);
+    if (!isPaused()) {
+      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
+    if (plan == null || paymentMethod == null) {
+      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION);
+    }
+
+    paymentMethod.validateOwner(organization);
+    paymentMethod.validateActive();
+
+    this.plan = plan;
+    this.paymentMethod = paymentMethod;
+    this.status = SubscriptionStatus.START_PENDING;
+    this.nextBillingAt = null;
+    this.paymentScheduleId = null;
+    this.paymentFailedAt = null;
+    this.canceledAt = null;
+    this.paymentFailCount = 0;
+  }
+
   public void completeSuccessfulPayment(LocalDateTime now) {
+    if (!isStartPending()) {
+      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
     this.status = SubscriptionStatus.ACTIVE;
     this.paymentFailedAt = null;
     this.paymentFailCount = 0;
@@ -92,6 +142,11 @@ public class Subscription extends BaseTimeEntity {
     this.nextBillingAt = nextBillingAt;
   }
 
+  public void rescheduleNextBillingAt(LocalDateTime nextBillingAt) {
+    scheduleNextBillingAt(nextBillingAt);
+    this.paymentScheduleId = null;
+  }
+
   public void changePaymentMethod(PaymentMethod paymentMethod) {
     if (paymentMethod == null) {
       throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION, "paymentMethod must not be null");
@@ -99,16 +154,6 @@ public class Subscription extends BaseTimeEntity {
     paymentMethod.validateOwner(this.organization);
     paymentMethod.validateActive();
     this.paymentMethod = paymentMethod;
-  }
-
-  public void changePlan(SubscriptionPlan plan) {
-    if (!isActive()) {
-      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
-    }
-    if (plan == null) {
-      throw new DomainException(ErrorCode.INVALID_SUBSCRIPTION_PLAN);
-    }
-    this.plan = plan;
   }
 
   public void clearPaymentMethod() {
@@ -119,8 +164,11 @@ public class Subscription extends BaseTimeEntity {
   }
 
   public void schedulePayment(String paymentScheduleId, LocalDateTime nextBillingAt) {
-    if (paymentScheduleId == null || paymentScheduleId.isBlank()) {
-      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION, "paymentScheduleId must not be blank");
+    if (paymentScheduleId == null || paymentScheduleId.isBlank() || nextBillingAt == null) {
+      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION);
+    }
+    if (isStartPending()) {
+      this.status = SubscriptionStatus.ACTIVE;
     }
     scheduleNextBillingAt(nextBillingAt);
     this.paymentScheduleId = paymentScheduleId;
@@ -135,72 +183,23 @@ public class Subscription extends BaseTimeEntity {
     return this.paymentMethod;
   }
 
-  public static Subscription start(Organization organization, SubscriptionPlan plan,
-      LocalDateTime now) {
-    switch (plan) {
-      case MONTHLY:
-        return createMonthly(organization, now);
-      case YEARLY:
-        return createYearly(organization, now);
-      default:
-        throw new DomainException(ErrorCode.INVALID_SUBSCRIPTION_PLAN);
-    }
-  }
-
-  private static Subscription createMonthly(Organization organization, LocalDateTime now) {
-    return Subscription.builder()
-        .organization(organization)
-        .plan(SubscriptionPlan.MONTHLY)
-        .status(SubscriptionStatus.ACTIVE)
-        .nextBillingAt(now.plusMonths(1))
-        .startedAt(now)
-        .build();
-  }
-
-  private static Subscription createYearly(Organization organization, LocalDateTime now) {
-    return Subscription.builder()
-        .organization(organization)
-        .plan(SubscriptionPlan.YEARLY)
-        .status(SubscriptionStatus.ACTIVE)
-        .nextBillingAt(now.plusYears(1))
-        .startedAt(now)
-        .build();
-  }
-
-  public Subscription restart(Organization organization, SubscriptionPlan plan, LocalDateTime now, @Nullable LocalDateTime passEndDate) {
-    validateOwner(organization);
-    if (isActive()) {
-      throw new DomainException(ErrorCode.ALREADY_SUBSCRIPTION_STARTED);
-    }
-    switch (plan) {
-      case MONTHLY:
-        this.nextBillingAt = now.plusMonths(1);
-        break;
-      case YEARLY:
-        this.nextBillingAt = now.plusYears(1);
-        break;
-      default:
-        throw new DomainException(ErrorCode.INVALID_SUBSCRIPTION_PLAN);
-    }
-
-    if (passEndDate != null) {
-      this.nextBillingAt = passEndDate;
-    }
-
-    this.status = SubscriptionStatus.ACTIVE;
-    this.plan = plan;
-    this.paymentFailedAt = null;
-    this.canceledAt = null;
-    this.paymentFailCount = 0;
-
-    return this;
-  }
-
   public void cancel(Organization organization, LocalDateTime now) {
     validateOwner(organization);
     if (!isActive()) {
       throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT, "이미 구독 되지 않은 상태입니다.");
     }
+    markCanceled(now);
+  }
+
+  public void cancelAfterScheduleFailure(Organization organization, LocalDateTime now) {
+    validateOwner(organization);
+    if (!isStartPending() && !isActive()) {
+      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
+    markCanceled(now);
+  }
+
+  private void markCanceled(LocalDateTime now) {
     this.status = SubscriptionStatus.CANCELED;
     this.canceledAt = now;
     this.plan = null;
@@ -223,6 +222,27 @@ public class Subscription extends BaseTimeEntity {
     return this.status == SubscriptionStatus.ACTIVE;
   }
 
+  public void failStart(LocalDateTime failedAt) {
+    if (!isStartPending()) {
+      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
+    this.status = SubscriptionStatus.PAYMENT_FAILED;
+    this.paymentFailedAt = failedAt;
+    this.paymentFailCount++;
+  }
+
+  public boolean isStartPending() {
+    return this.status == SubscriptionStatus.START_PENDING;
+  }
+
+  public boolean isPaymentFailed() {
+    return this.status == SubscriptionStatus.PAYMENT_FAILED;
+  }
+
+  public boolean isCanceled() {
+    return this.status == SubscriptionStatus.CANCELED;
+  }
+
   public LocalDateTime getNextBillingAt() {
     if (!isActive()) {
       return null;
@@ -232,9 +252,5 @@ public class Subscription extends BaseTimeEntity {
 
   public boolean isPaused() {
     return this.status == SubscriptionStatus.CANCELED || this.status == SubscriptionStatus.PAYMENT_FAILED;
-  }
-
-  public boolean matchesPlan(SubscriptionPlan plan) {
-    return this.plan == plan;
   }
 }

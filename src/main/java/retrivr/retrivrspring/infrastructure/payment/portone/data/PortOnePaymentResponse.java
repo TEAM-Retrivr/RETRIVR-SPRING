@@ -1,13 +1,16 @@
 package retrivr.retrivrspring.infrastructure.payment.portone.data;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PortOnePaymentResponse(
     String status,
     String id,
     String transactionId,
+    String pgTxId,
     String storeId,
     PortOneSelectedChannelResponse channel,
     String orderName,
@@ -32,7 +35,23 @@ public record PortOnePaymentResponse(
     return "PAID".equals(status);
   }
 
+  public boolean hasConfirmedSuccessDetails() {
+    return isPaid() && paidAt != null && transactionId != null && !transactionId.isBlank();
+  }
+
+  public LocalDateTime paidAtLocal() {
+    return paidAt == null ? null : paidAt.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+  }
+
+  public LocalDateTime failedAtLocalOrElse(LocalDateTime observedAt) {
+    return failedAt == null ? observedAt : failedAt.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+  }
+
   public boolean isFailed() {
     return "FAILED".equals(status);
+  }
+
+  public boolean isCancelled() {
+    return "CANCELLED".equals(status);
   }
 }
