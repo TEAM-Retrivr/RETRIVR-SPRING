@@ -203,42 +203,4 @@ public class SubscriptionService {
         preparation.currentPassExpireAt()
     );
   }
-
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
-  public SubscriptionPlanChangeResponse changeSubscriptionPlan(
-      Long loginOrganizationId,
-      SubscriptionPlanChangeRequest request
-  ) {
-    SubscriptionPlanChangePreparation preparation =
-        planChangeTransactionService.prepare(
-            loginOrganizationId,
-            request.plan(),
-            LocalDateTime.now()
-        );
-
-    boolean previousScheduleCanceled = billingScheduleCancellationService.cancel(
-        preparation.cancellation()
-    );
-    if (previousScheduleCanceled) {
-      requestBillingScheduleSafely(preparation.subscriptionId());
-    }
-
-    return new SubscriptionPlanChangeResponse(
-        preparation.subscriptionId(),
-        preparation.plan(),
-        preparation.nextBillingAt()
-    );
-  }
-
-  @Transactional
-  public void cancelSubscriptionWhenPaymentFail(Organization organization, LocalDateTime now) {
-    Subscription subscription = subscriptionRepository.findByOrganization(organization)
-        .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ACTIVE_SUBSCRIPTION));
-
-    subscription.validateOwner(organization);
-    if (!subscription.isActive()) {
-      return;
-    }
-    subscription.cancel(organization, now);
-  }
 }
