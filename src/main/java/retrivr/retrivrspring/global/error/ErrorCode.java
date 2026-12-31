@@ -186,6 +186,7 @@ public enum ErrorCode {
     SUBSCRIPTION_STATUS_CONFLICT(HttpStatus.CONFLICT, 12304, "구독 상태를 전환할 수 없습니다."),
     NOT_FOUND_SUBSCRIPTION(HttpStatus.NOT_FOUND, 12305, "유효한 구독 정보를 찾을 수 없습니다."),
     ALREADY_SAME_SUBSCRIPTION_PLAN(HttpStatus.CONFLICT, 12306, "이미 동일한 플랜을 사용중입니다."),
+    SUBSCRIPTION_ACTIVATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, 12307, "구독 활성화에 실패했습니다."),
 
     // 12400: Payment Error
     PAYMENT_FAILED(HttpStatus.PAYMENT_REQUIRED, 12400, "결제가 실패했습니다."),
