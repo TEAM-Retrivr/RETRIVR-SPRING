@@ -38,7 +38,8 @@ public class PaymentCompensationService {
     try {
       PortOneCancelPaymentResponse response = portOneClient.cancelPayment(
           paymentId,
-          new PortOneCancelPaymentRequest(REFUND_REASON)
+          new PortOneCancelPaymentRequest(payment.getScheduledBillingAt() != null
+              ? "예약 취소 처리 중 결제 완료" : REFUND_REASON)
       );
       handleResponse(paymentId, response);
     } catch (PortOneException exception) {

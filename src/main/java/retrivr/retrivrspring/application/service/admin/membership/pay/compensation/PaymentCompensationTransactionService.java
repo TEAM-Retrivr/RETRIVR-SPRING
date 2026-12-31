@@ -34,7 +34,11 @@ public class PaymentCompensationTransactionService {
     if (payment.isRefunded()) {
       return;
     }
+    boolean activationFailure = "SUBSCRIPTION_ACTIVATION_FAILED".equals(payment.getFailureCode());
     payment.completeRefund(LocalDateTime.now());
+    if (!activationFailure) {
+      return;
+    }
 
     Subscription subscription = subscriptionRepository.findByOrganization(payment.getOrganization())
         .orElse(null);
