@@ -84,9 +84,12 @@ cloud:
       get-expiration: ${S3_GET_EXPIRATION:300000}  #ms (5분)
 
 scheduler:
+  payment-recovery:
+    enabled: ${PAYMENT_RECOVERY_ENABLED:false}
   missing-billing-schedule:
     delay: ${MISSING_BILLING_SCHEDULE_DELAY:60000}
     batch-size: ${MISSING_BILLING_SCHEDULE_BATCH_SIZE:50}
+    retry-age-seconds: ${MISSING_BILLING_SCHEDULE_RETRY_AGE_SECONDS:60}
   pending-payment-recovery:
     delay: ${PENDING_PAYMENT_RECOVERY_DELAY:60000}
     batch-size: ${PENDING_PAYMENT_RECOVERY_BATCH_SIZE:50}
@@ -96,6 +99,7 @@ scheduler:
     batch-size: ${BILLING_SCHEDULE_RETRY_BATCH_SIZE:50}
     retry-age-seconds: ${BILLING_SCHEDULE_RETRY_AGE_SECONDS:30}
   payment-compensation:
+    enabled: ${PAYMENT_COMPENSATION_ENABLED:false}
     delay: ${PAYMENT_COMPENSATION_DELAY:30000}
     batch-size: ${PAYMENT_COMPENSATION_BATCH_SIZE:50}
     retry-age-seconds: ${PAYMENT_COMPENSATION_RETRY_AGE_SECONDS:30}

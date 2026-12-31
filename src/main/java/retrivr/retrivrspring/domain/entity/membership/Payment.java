@@ -12,7 +12,6 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.LocalDateTime;
 import java.util.Objects;
-import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -67,6 +66,9 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
   @Column(nullable = false)
   private PaymentProvider provider; // MOCK, TOSS
 
+  @Column(length = 64)
+  private String billingKeyFingerprint;
+
   @Column
   private String portOneScheduleId;
 
@@ -74,7 +76,10 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
   private Long amount;
 
   @Column
-  private String providerPaymentKey;
+  private String portOneTransactionId;
+
+  @Column
+  private String pgTransactionId;
 
   @Column
   private String failureCode;
@@ -89,7 +94,7 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
   private LocalDateTime failedAt;
 
   @Column
-  private LocalDateTime scheduledAt;
+  private LocalDateTime scheduledBillingAt;
 
   @Column
   private LocalDateTime canceledAt;
@@ -99,7 +104,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
       SubscriptionPlan plan,
       Organization organization,
       Long amount,
-      PaymentProvider provider
+      PaymentProvider provider,
+      String billingKeyFingerprint
   ) {
     return Payment.builder()
         .id(paymentId)
@@ -107,23 +113,24 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
         .plan(plan)
         .status(PaymentStatus.PENDING)
         .provider(provider)
+        .billingKeyFingerprint(billingKeyFingerprint)
         .amount(amount)
         .build();
   }
 
   public void completeImmediatePayment(
       String portOneScheduleId,
-      String providerPaymentKey,
+      String portOneTransactionId,
+      String pgTransactionId,
       LocalDateTime paidAt
   ) {
     if (!isPending()) {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
     }
 
+    recordCompletedPayment(portOneTransactionId, pgTransactionId, paidAt);
     this.status = PaymentStatus.SUCCESS;
     this.portOneScheduleId = portOneScheduleId;
-    this.providerPaymentKey = providerPaymentKey;
-    this.paidAt = paidAt;
   }
 
   public void failPendingPayment(
@@ -204,17 +211,17 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
 
   public void resolveUnknownAsSuccess(
       String portOneScheduleId,
-      String providerPaymentKey,
+      String portOneTransactionId,
+      String pgTransactionId,
       LocalDateTime paidAt
   ) {
     if (!isUnknown()) {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
     }
 
+    recordCompletedPayment(portOneTransactionId, pgTransactionId, paidAt);
     this.status = PaymentStatus.SUCCESS;
     this.portOneScheduleId = portOneScheduleId;
-    this.providerPaymentKey = providerPaymentKey;
-    this.paidAt = paidAt;
     this.failureCode = null;
     this.failureReason = null;
     this.failedAt = null;
@@ -253,7 +260,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
       String portOneScheduleId,
       Long amount,
       PaymentProvider provider,
-      String providerPaymentKey,
+      String portOneTransactionId,
+      String pgTransactionId,
       LocalDateTime paidAt
   ) {
     return Payment.builder()
@@ -264,11 +272,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
         .provider(provider)
         .portOneScheduleId(portOneScheduleId)
         .amount(amount)
-        .providerPaymentKey(
-            providerPaymentKey == null || providerPaymentKey.isBlank()
-                ? provider.name().toLowerCase() + "_" + UUID.randomUUID()
-                : providerPaymentKey
-        )
+        .portOneTransactionId(portOneTransactionId)
+        .pgTransactionId(pgTransactionId)
         .paidAt(paidAt)
         .build();
   }
@@ -303,7 +308,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
       String portOneScheduleId,
       Long amount,
       PaymentProvider provider,
-      LocalDateTime scheduledAt
+      String billingKeyFingerprint,
+      LocalDateTime scheduledBillingAt
   ) {
     return Payment.builder()
         .id(paymentId)
@@ -311,9 +317,10 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
         .plan(plan)
         .status(PaymentStatus.SCHEDULED)
         .provider(provider)
+        .billingKeyFingerprint(billingKeyFingerprint)
         .portOneScheduleId(portOneScheduleId)
         .amount(amount)
-        .scheduledAt(scheduledAt)
+        .scheduledBillingAt(scheduledBillingAt)
         .build();
   }
 
@@ -323,7 +330,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
       Organization organization,
       Long amount,
       PaymentProvider provider,
-      LocalDateTime scheduledAt
+      String billingKeyFingerprint,
+      LocalDateTime scheduledBillingAt
   ) {
     return Payment.builder()
         .id(paymentId)
@@ -331,13 +339,17 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
         .plan(plan)
         .status(PaymentStatus.SCHEDULE_PENDING)
         .provider(provider)
+        .billingKeyFingerprint(billingKeyFingerprint)
         .amount(amount)
         .failedAt(LocalDateTime.now())
-        .scheduledAt(scheduledAt)
+        .scheduledBillingAt(scheduledBillingAt)
         .build();
   }
 
   public void completeSchedule(String scheduleId) {
+    if (scheduleId == null || scheduleId.isBlank()) {
+      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION);
+    }
     if (!isSchedulePending() && !isScheduleUnknown()) {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
     }
@@ -356,6 +368,16 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
     this.failedAt = checkedAt;
   }
 
+  public void failScheduleRequest(String failureCode, String failureReason, LocalDateTime failedAt) {
+    if (!isSchedulePending()) {
+      throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
+    }
+    this.status = PaymentStatus.FAILED;
+    this.failureCode = failureCode;
+    this.failureReason = normalizeFailureReason(failureReason);
+    this.failedAt = failedAt;
+  }
+
   public void scheduledCancel(LocalDateTime canceledAt) {
     if (!isScheduled()) {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
@@ -366,16 +388,19 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
 
   public void scheduledPaymentSuccess(
       PaymentProvider provider,
-      String providerPaymentKey,
+      String portOneTransactionId,
+      String pgTransactionId,
       LocalDateTime paidAt
   ) {
-    if (!isScheduled()) {
+    if (!isScheduled() && !isScheduleCancelPending() && !isScheduleCancelUnknown()) {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
     }
+    recordCompletedPayment(portOneTransactionId, pgTransactionId, paidAt);
     this.status = PaymentStatus.SUCCESS;
     this.provider = provider;
-    this.providerPaymentKey = providerPaymentKey;
-    this.paidAt = paidAt;
+    this.failureCode = null;
+    this.failureReason = null;
+    this.failedAt = null;
   }
 
   public void scheduledPaymentFail(
@@ -397,7 +422,8 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
 
   public void requireCompensationForScheduledPayment(
       PaymentProvider provider,
-      String providerPaymentKey,
+      String portOneTransactionId,
+      String pgTransactionId,
       LocalDateTime paidAt,
       LocalDateTime detectedAt
   ) {
@@ -405,13 +431,21 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
       throw new DomainException(ErrorCode.PAYMENT_STATUS_TRANSITION_EXCEPTION);
     }
 
+    recordCompletedPayment(portOneTransactionId, pgTransactionId, paidAt);
     this.status = PaymentStatus.COMPENSATION_REQUIRED;
     this.provider = provider;
-    this.providerPaymentKey = providerPaymentKey;
-    this.paidAt = paidAt;
     this.failureCode = "PAYMENT_COMPLETED_DURING_SCHEDULE_CANCELLATION";
     this.failureReason = "예약 취소 처리 중 결제가 완료되어 환불이 필요합니다.";
     this.failedAt = detectedAt;
+  }
+
+  private void recordCompletedPayment(String portOneTransactionId, String pgTransactionId, LocalDateTime paidAt) {
+    if (portOneTransactionId == null || portOneTransactionId.isBlank() || paidAt == null) {
+      throw new DomainException(ErrorCode.INVALID_VALUE_EXCEPTION);
+    }
+    this.portOneTransactionId = portOneTransactionId;
+    this.pgTransactionId = pgTransactionId == null || pgTransactionId.isBlank() ? null : pgTransactionId;
+    this.paidAt = paidAt;
   }
 
   public void requestScheduleCancellation(LocalDateTime requestedAt) {
@@ -482,6 +516,10 @@ public class Payment extends BaseTimeEntity implements Persistable<String> {
 
   public boolean isRefundUnknown() {
     return this.status == PaymentStatus.REFUND_UNKNOWN;
+  }
+
+  public boolean isRefundFailed() {
+    return this.status == PaymentStatus.REFUND_FAILED;
   }
 
   public boolean isRefunded() {

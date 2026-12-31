@@ -136,11 +136,12 @@ public class MembershipPass extends BaseTimeEntity {
   }
 
   public boolean isActivable(LocalDateTime now) {
-    return this.status == MembershipPassStatus.REGISTERED && !this.startAt.isAfter(now);
+    return this.status == MembershipPassStatus.REGISTERED
+        && !this.startAt.isAfter(now) && this.endAt.isAfter(now);
   }
 
   public void expire(LocalDateTime now) {
-    if (!isActive()) {
+    if ((!isActive() && this.status != MembershipPassStatus.REGISTERED) || !isOverDue(now)) {
       throw new DomainException(ErrorCode.DO_NOT_EXPIRE_MEMBERSHIP_PASS);
     }
     this.status = MembershipPassStatus.EXPIRED;
@@ -158,7 +159,7 @@ public class MembershipPass extends BaseTimeEntity {
   }
 
   public boolean isOverDue(LocalDateTime now) {
-    return this.endAt.isBefore(now);
+    return !this.endAt.isAfter(now);
   }
 
   public boolean isSubscriptionPass() {
