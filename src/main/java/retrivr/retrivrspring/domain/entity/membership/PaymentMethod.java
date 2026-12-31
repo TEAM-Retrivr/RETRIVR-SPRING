@@ -50,6 +50,12 @@ public class PaymentMethod extends BaseTimeEntity {
   @Column(nullable = false, length = 255)
   private String billingKey;
 
+  @Column(length = 32)
+  private String maskedCardNumber;
+
+  @Column(length = 64)
+  private String cardIssuer;
+
   @Column(length = 11)
   private String billingPhoneNumber;
 
@@ -69,6 +75,8 @@ public class PaymentMethod extends BaseTimeEntity {
       Organization organization,
       PaymentProvider provider,
       String billingKey,
+      String maskedCardNumber,
+      String cardIssuer,
       boolean isDefault,
       String phoneNumber,
       LocalDateTime now
@@ -79,6 +87,8 @@ public class PaymentMethod extends BaseTimeEntity {
         .organization(organization)
         .provider(provider)
         .billingKey(billingKey)
+        .maskedCardNumber(maskedCardNumber)
+        .cardIssuer(cardIssuer)
         .billingPhoneNumber(resolveBillingPhoneNumber(provider, phoneNumber))
         .status(PaymentMethodStatus.ACTIVE)
         .isDefault(isDefault)
@@ -91,6 +101,8 @@ public class PaymentMethod extends BaseTimeEntity {
     validateBillingKey(billingKey);
     this.provider = provider;
     this.billingKey = billingKey;
+    this.maskedCardNumber = null;
+    this.cardIssuer = null;
     this.status = PaymentMethodStatus.ACTIVE;
     this.registeredAt = now;
     this.disabledAt = null;

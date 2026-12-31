@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient.Builder;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentProvider;
+import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyInfoResponse;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentRequest;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentResponse;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCancelScheduledPaymentRequest;
@@ -221,6 +222,21 @@ public class PortOneClientImpl implements PortOneClient {
       throw responseException("PortOne get payment failed", e);
     } catch (RestClientException e) {
       throw new PortOneException("PortOne get payment request failed.", e);
+    }
+  }
+
+  @Override
+  public PortOneBillingKeyInfoResponse getBillingKeyInfo(String billingKey) {
+    try {
+      return restClient().get()
+          .uri("/billing-keys/{billingKey}", billingKey)
+          .headers(this::setAuthorization)
+          .retrieve()
+          .body(PortOneBillingKeyInfoResponse.class);
+    } catch (RestClientResponseException exception) {
+      throw responseException("PortOne get billing key info failed", exception);
+    } catch (RestClientException exception) {
+      throw new PortOneException("PortOne get billing key info request failed.", exception);
     }
   }
 

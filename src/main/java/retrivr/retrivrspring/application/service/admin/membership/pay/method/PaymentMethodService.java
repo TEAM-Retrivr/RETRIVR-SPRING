@@ -5,6 +5,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import retrivr.retrivrspring.application.service.admin.membership.pay.portone.PortOnePaymentService;
 import retrivr.retrivrspring.domain.entity.membership.PaymentMethod;
 import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionStatus;
@@ -14,6 +15,7 @@ import retrivr.retrivrspring.domain.repository.membership.subscription.Subscript
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
 import retrivr.retrivrspring.global.error.ErrorCode;
+import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyInfoResponse.Card;
 import retrivr.retrivrspring.presentation.admin.membership.paymentmethod.req.PaymentMethodCreateRequest;
 import retrivr.retrivrspring.presentation.admin.membership.paymentmethod.res.PaymentMethodDeleteResponse;
 import retrivr.retrivrspring.presentation.admin.membership.paymentmethod.res.PaymentMethodResponse;
@@ -26,12 +28,14 @@ public class PaymentMethodService {
   private final OrganizationRepository organizationRepository;
   private final PaymentMethodRepository paymentMethodRepository;
   private final SubscriptionRepository subscriptionRepository;
+  private final PortOnePaymentService portOnePaymentService;
 
   @Transactional
   public PaymentMethodResponse createPaymentMethod(
       Long loginOrganizationId,
       PaymentMethodCreateRequest request
   ) {
+    Card card = portOnePaymentService.getVerifiedBillingKey(request.billingKey(), request.provider()).card();
     LocalDateTime now = LocalDateTime.now();
     Organization organization = getOrganization(loginOrganizationId);
     boolean firstPaymentMethod = !paymentMethodRepository.existsByOrganization(organization);
@@ -42,6 +46,8 @@ public class PaymentMethodService {
             organization,
             request.provider(),
             request.billingKey(),
+            card == null ? null : card.maskedNumber(),
+            card == null ? null : card.issuer(),
             shouldUseAsDefault,
             request.phoneNumber(),
             now

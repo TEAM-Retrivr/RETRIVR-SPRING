@@ -3,6 +3,7 @@ package retrivr.retrivrspring.infrastructure.payment.portone;
 import java.time.OffsetDateTime;
 import java.util.List;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.PaymentProvider;
+import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyInfoResponse;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentRequest;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneBillingKeyPaymentResponse;
 import retrivr.retrivrspring.infrastructure.payment.portone.data.PortOneCancelScheduledPaymentRequest;
@@ -37,6 +38,8 @@ public interface PortOneClient {
   );
 
   PortOnePaymentResponse getPayment(String paymentId);
+
+  PortOneBillingKeyInfoResponse getBillingKeyInfo(String billingKey);
 
   PortOnePaymentScheduleResponse getPaymentSchedule(String scheduleId);
 
