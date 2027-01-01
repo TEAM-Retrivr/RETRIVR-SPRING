@@ -250,6 +250,8 @@ public class SubscriptionTransactionService {
       subscription.cancel(organization, now);
     }
 
+    subscription.recordCancellationRequest(schedulePayment == null ? null : schedulePayment.getId(), now);
+
     if (schedulePayment == null) {
       return PaymentScheduleCancellationPreparation.notRequired(
           null,

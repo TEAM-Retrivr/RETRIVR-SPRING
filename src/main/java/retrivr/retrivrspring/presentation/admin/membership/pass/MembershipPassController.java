@@ -37,6 +37,12 @@ public class MembershipPassController {
       description = """
           현재 조직의 멤버십 상태를 조회합니다.
           구독 여부, Pro 이용 가능 여부, 현재 이용권, 다음 이용권 정보를 반환합니다.
+          paymentConfirmationStatus는 최근 구독 시작의 즉시 결제 또는 첫 결제 예약 확인 상태입니다.
+          cancellationStatus는 최근 사용자 해지 요청에 연결된 예약의 취소/결제·환불 결과를 반환합니다.
+          두 필드는 PENDING(확인 중), SUCCEEDED(확정 완료), FAILED(확정 실패), null(요청 없음 또는 과거 결과 확인 불가) 중 하나입니다.
+          해지 SUCCEEDED는 예약 철회 확정, 취소할 예약 없음, 또는 취소 중 결제 실패/환불 확정으로 청구가 남지 않은 경우입니다.
+          결제 확인 중인 해지 요청은 PENDING을 유지하며, 이미 처리된 결제의 성공 또는 환불 실패는 FAILED로 반환합니다.
+          해지 요청 자체가 접수되기 전에 다른 결제·예약 확인 때문에 202가 반환되면 cancellationStatus는 새로 생성되지 않습니다.
           """
   )
   @ApiResponse(

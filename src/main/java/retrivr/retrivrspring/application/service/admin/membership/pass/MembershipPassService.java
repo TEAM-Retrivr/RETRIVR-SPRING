@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import retrivr.retrivrspring.application.vo.DefaultNormalizedCursorPageSearchSize;
 import retrivr.retrivrspring.domain.entity.membership.CouponRegistration;
@@ -16,8 +17,10 @@ import retrivr.retrivrspring.domain.entity.membership.Subscription;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipLevel;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.MembershipPassType;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionConfirmationStatus;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
 import retrivr.retrivrspring.domain.repository.membership.pass.MembershipPassRepository;
+import retrivr.retrivrspring.domain.repository.membership.payment.PaymentRepository;
 import retrivr.retrivrspring.domain.repository.membership.subscription.SubscriptionRepository;
 import retrivr.retrivrspring.domain.repository.organization.OrganizationRepository;
 import retrivr.retrivrspring.global.error.ApplicationException;
@@ -37,6 +40,7 @@ public class MembershipPassService {
   private final MembershipPassRepository membershipPassRepository;
   private final MembershipPassSearchRepository membershipPassSearchRepository;
   private final SubscriptionRepository subscriptionRepository;
+  private final PaymentRepository paymentRepository;
 
   @Transactional
   public MembershipPass generateCouponMembershipPass(
@@ -187,6 +191,8 @@ public class MembershipPassService {
     }
   }
 
+  // 이용권이 없어도 구독 시작/해지 요청의 상태를 동일한 DB 스냅샷에서 조회한다.
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public MembershipStatusSummaryResponse getMembershipStatusSummary(Long organizationId) {
     Organization organization = organizationRepository.findById(organizationId)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_ORGANIZATION));
@@ -194,22 +200,47 @@ public class MembershipPassService {
     MembershipPass membershipPass = membershipPassRepository.findFirstByOrganizationAndStatusOrderBySequenceDesc(
             organization, MembershipPassStatus.ACTIVE)
         .orElse(null);
+    Subscription subscription = subscriptionRepository.findByOrganization(organization).orElse(null);
 
+    MembershipStatusSummaryResponse summary;
     if (membershipPass == null) {
-      return MembershipStatusSummaryResponse.freePlan();
+      summary = MembershipStatusSummaryResponse.freePlan();
+    } else if (membershipPass.isSubscriptionPass()) {
+      summary = MembershipStatusSummaryResponse.subscribedPlan(membershipPass);
+    } else if (subscription == null) {
+      summary = MembershipStatusSummaryResponse.couponPlanWithoutSubscription(membershipPass);
+    } else {
+      summary = MembershipStatusSummaryResponse.couponPlanWithSubscription(membershipPass, subscription);
     }
 
-    if (membershipPass.isSubscriptionPass()) {
-      return MembershipStatusSummaryResponse.subscribedPlan(membershipPass);
-    }
-
-    Subscription subscription = subscriptionRepository.findByOrganization(organization)
-        .orElse(null);
     if (subscription == null) {
-      return MembershipStatusSummaryResponse.couponPlanWithoutSubscription(membershipPass);
+      return summary;
     }
+    return summary.withConfirmationStatuses(
+        subscription.getPaymentConfirmationStatus(),
+        getCancellationStatus(organization, subscription)
+    );
+  }
 
-    return MembershipStatusSummaryResponse.couponPlanWithSubscription(membershipPass, subscription);
+  private SubscriptionConfirmationStatus getCancellationStatus(Organization organization, Subscription subscription) {
+    if (subscription.getCancellationRequestedAt() == null) {
+      return null;
+    }
+    if (subscription.getCancellationPaymentId() == null) {
+      // 해지 준비 시 취소해야 할 예약 결제가 없었다.
+      return SubscriptionConfirmationStatus.SUCCEEDED;
+    }
+    // 요청 당시 선택된 결제만 조회한다. 갱신·쿠폰 등 다른 결제의 상태는 해지 결과가 아니다.
+    return paymentRepository.findByIdAndOrganization(subscription.getCancellationPaymentId(), organization)
+        .map(payment -> switch (payment.getStatus()) {
+          // 예약 취소가 확정되거나, 이미 실행된 결제가 실패/환불되어 더 이상 청구가 남지 않았다.
+          case SCHEDULE_CANCELED, FAILED, REFUNDED -> SubscriptionConfirmationStatus.SUCCEEDED;
+          // 취소 중 결제가 완료되어 이용권이 제공됐거나, 보상 환불이 실패했다.
+          case SUCCESS, REFUND_FAILED -> SubscriptionConfirmationStatus.FAILED;
+          // PG 확인/환불 처리 중 또는 예상하지 못한 미확정 상태는 성공으로 표시하지 않는다.
+          default -> SubscriptionConfirmationStatus.PENDING;
+        })
+        .orElse(SubscriptionConfirmationStatus.PENDING);
   }
 
   public MembershipLevel getMembershipLevel(Long organizationId) {

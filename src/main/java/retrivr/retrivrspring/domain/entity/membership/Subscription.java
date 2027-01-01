@@ -21,6 +21,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import retrivr.retrivrspring.domain.entity.BaseTimeEntity;
+import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionConfirmationStatus;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionPlan;
 import retrivr.retrivrspring.domain.entity.membership.enumerate.SubscriptionStatus;
 import retrivr.retrivrspring.domain.entity.organization.Organization;
@@ -75,6 +76,16 @@ public class Subscription extends BaseTimeEntity {
 
   private long paymentFailCount;
 
+  @Enumerated(EnumType.STRING)
+  @Column(length = 20)
+  private SubscriptionConfirmationStatus paymentConfirmationStatus;
+
+  // 사용자 해지 요청과 실제 예약 결제를 연결한다. 쿠폰 재예약 취소와 구분한다.
+  private LocalDateTime cancellationRequestedAt;
+
+  @Column(length = 255)
+  private String cancellationPaymentId;
+
   private static final int MAX_PAYMENT_FAIL_COUNT = 3;
 
   public static Subscription prepareStart(
@@ -94,6 +105,7 @@ public class Subscription extends BaseTimeEntity {
         .organization(organization)
         .plan(plan)
         .status(SubscriptionStatus.START_PENDING)
+        .paymentConfirmationStatus(SubscriptionConfirmationStatus.PENDING)
         .paymentMethod(paymentMethod)
         .startedAt(now)
         .build();
@@ -118,6 +130,9 @@ public class Subscription extends BaseTimeEntity {
     this.plan = plan;
     this.paymentMethod = paymentMethod;
     this.status = SubscriptionStatus.START_PENDING;
+    this.paymentConfirmationStatus = SubscriptionConfirmationStatus.PENDING;
+    this.cancellationRequestedAt = null;
+    this.cancellationPaymentId = null;
     this.nextBillingAt = null;
     this.paymentScheduleId = null;
     this.paymentFailedAt = null;
@@ -130,6 +145,7 @@ public class Subscription extends BaseTimeEntity {
       throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
     }
     this.status = SubscriptionStatus.ACTIVE;
+    this.paymentConfirmationStatus = SubscriptionConfirmationStatus.SUCCEEDED;
     this.paymentFailedAt = null;
     this.paymentFailCount = 0;
     scheduleNextBillingAt(now.plusDays(plan.getDuration()));
@@ -169,6 +185,7 @@ public class Subscription extends BaseTimeEntity {
     }
     if (isStartPending()) {
       this.status = SubscriptionStatus.ACTIVE;
+      this.paymentConfirmationStatus = SubscriptionConfirmationStatus.SUCCEEDED;
     }
     scheduleNextBillingAt(nextBillingAt);
     this.paymentScheduleId = paymentScheduleId;
@@ -191,10 +208,24 @@ public class Subscription extends BaseTimeEntity {
     markCanceled(now);
   }
 
+  /** 재시도 시 이미 확인했던 결제의 결과를 잃지 않는다. null ID는 취소할 예약이 없었음을 뜻한다. */
+  public void recordCancellationRequest(String paymentId, LocalDateTime now) {
+    if (!isCanceled()) {
+      throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
+    if (this.cancellationRequestedAt == null) {
+      this.cancellationRequestedAt = Objects.requireNonNull(now);
+      this.cancellationPaymentId = paymentId;
+    }
+  }
+
   public void cancelAfterScheduleFailure(Organization organization, LocalDateTime now) {
     validateOwner(organization);
     if (!isStartPending() && !isActive()) {
       throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
+    }
+    if (isStartPending()) {
+      this.paymentConfirmationStatus = SubscriptionConfirmationStatus.FAILED;
     }
     markCanceled(now);
   }
@@ -227,6 +258,7 @@ public class Subscription extends BaseTimeEntity {
       throw new DomainException(ErrorCode.SUBSCRIPTION_STATUS_CONFLICT);
     }
     this.status = SubscriptionStatus.PAYMENT_FAILED;
+    this.paymentConfirmationStatus = SubscriptionConfirmationStatus.FAILED;
     this.paymentFailedAt = failedAt;
     this.paymentFailCount++;
   }
