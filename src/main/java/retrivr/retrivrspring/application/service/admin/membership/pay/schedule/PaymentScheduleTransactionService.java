@@ -235,8 +235,11 @@ public class PaymentScheduleTransactionService {
 
     Subscription subscription = subscriptionRepository.findByOrganization(organization)
         .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND_SUBSCRIPTION));
-    if (subscription.isStartPending()
-        || (subscription.isActive()
+    boolean completingCurrentStart = subscription.isStartPending()
+        && paymentRepository.findFirstByOrganizationOrderByCreatedAtDescIdDesc(organization)
+            .filter(latest -> latest.getId().equals(paymentId)).isPresent();
+    if (completingCurrentStart
+        || (subscription.isActive() && payment.getScheduledBillingAt() != null
             && payment.getScheduledBillingAt().equals(subscription.getNextBillingAt()))) {
       subscription.cancelAfterScheduleFailure(organization, now);
     }

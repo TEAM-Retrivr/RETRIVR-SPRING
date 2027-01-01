@@ -16,6 +16,8 @@ import retrivr.retrivrspring.domain.entity.organization.Organization;
 
 public interface PaymentRepository extends JpaRepository<Payment, String> {
 
+  Optional<Payment> findByIdAndOrganization(String id, Organization organization);
+
   @Query("select p.organization.id from Payment p where p.id = :paymentId")
   Optional<Long> findOrganizationIdByPaymentId(@Param("paymentId") String paymentId);
 
