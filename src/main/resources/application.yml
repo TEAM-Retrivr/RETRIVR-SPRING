@@ -129,3 +129,11 @@ portone:
       channel-key: ${KGINICIS_CHANNEL_KEY}
     api-secret: ${PORTONE_API_SECRET}
     base-url: ${PORTONE_BASE_URL:https://api.portone.io}
+
+# GA4 daily rental request aggregation (disabled until configured)
+ga4:
+  mode: ${GA4_MODE:OFF}
+  measurement-id: ${GA4_MEASUREMENT_ID:}
+  api-secret: ${GA4_API_SECRET:}
+  client-id: ${GA4_CLIENT_ID:}
+  cron: ${GA4_CRON:0 10 0 * * *}
